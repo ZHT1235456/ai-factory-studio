@@ -1,0 +1,10 @@
+*.jsonl -text
+*.h5 binary
+*.pt binary
+*.png binary
+*.ico binary
+*.exe binary
+*.sh text eol=lf
+*.py text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf

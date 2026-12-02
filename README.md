@@ -1,0 +1,98 @@
+# AI Factory Studio
+
+AI Factory Studio 是面向 Windows x64 的工业仿真桌面软件。打开 [AI-Factory-Studio.exe](https://github.com/ZHT1235456/ai-factory-studio/releases/download/v0.3.3/AI-Factory-Studio.exe) 即可进入精密加工示范线。该文件内置 23 类程序化设备、物料流仿真核心、Rapier WASM 及0.3.0 多布局世界模型的完整权重。离线编辑、项目读写、仿真和模型推演使用本机资源。Windows 需要支持 WebGL 2 的图形环境及系统 WebView2 运行时。[Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+
+[阅读中文开发日志（PDF）](docs/development-log.pdf) · [LaTeX 源文件](docs/development-log.tex)
+
+![主工作台与侧栏中的实时预测](docs/verification/workspace.png)
+
+## 第一次搭线
+
+0.3.3 将世界模型摘要放在设备属性侧栏顶部。点击「生产预测明细」在侧栏展开四个时间段、22 项指标的表格，再点一次即可收起。展开明细时仍可观察中央产线。
+
+0.3.2 默认展开「生产预测明细」，显示未来 12、24、36、48 秒的模型输出。出库、耗电和剔除按各 12 秒窗口计算，其余动态指标取对应时刻。工位占用包含排队和正在处理的工件。排队时长为队中工件累计等待时长除以全线在制件数。利用率从仿真起点累计，搬运车位置和电量对应首台 AGV。工艺周期与机床数量为固定参数。点击标题可收起明细。[逐项验证误差](docs/verification/forecast-fields.json)
+
+0.3.1 在主工作台的三维视口上方持续显示世界模型预测。大数字为当前控制参数下未来 48 秒的预计出库量，旁边四段分别显示每 12 秒的预计件数。运行时自动刷新，暂停时保留当前时刻的预测。「比较策略」可进入详细推演。
+
+点工具栏「新手向导 → 开始搭线练习」。跟随视口卡片放置供给站、传送带和成品出口，依次连接。练习特意把出口留在带尾前方 0.70 m，运行后第一件会停在带尾。按「对齐出口入口」并重新运行，看到第一件成品出库后即可保存。可随时退出向导，重新进入时会先处理当前项目的未保存修改。
+
+![新手搭线向导](docs/verification/guide.png)
+
+默认示范线依次经过原料站、进料带、第一道 CNC 加工、六轴机械臂、第二道 CNC 加工、出料带、视觉质检、AGV、立库交接通道和成品出口。两台机床把托盘通过前门送到交接台。机械臂夹紧后取件，放稳松夹后退回。AGV 从两端对接滚筒台、运送、卸载、空车返回。
+
+在自建项目中，点击底部「物理检查」查看发生问题的设备和原因。可自由修改不合适的布局再修正。固定设备直接交接需要出入口朝向一致、水平间距不超过 8 cm、台面高差不超过 2.5 cm。远距离搬运应布置输送段、机械臂或有对接位的车辆。位置、尺寸、路径和连接修改后从零时刻重新验证，旧项目按原有坐标载入。
+
+## 操作
+
+1. 初次打开时，示范线已从随机种子 609 预演 180 秒并暂停，可以在底部时间轴向前回放。点「重置仿真」可从 0 秒开始。运行键和空格控制播放，单步推进 1 个仿真秒。
+2. 从左侧组件库拖设备到地面。点击对象或场景树后修改位置、朝向、尺寸、材料、节拍、缓冲容量和可靠性。Shift 或 Ctrl 多选。W / E / R 切换移动、旋转和缩放，F 聚焦。右上角可以切换投影，第一人称使用 WASD 移动。
+3. 用「工艺流」编辑上下游。打开端口吸附后，可以将输送设备移到邻接端口。使用右侧「注入故障」「立即维修」「剖视」和「落体接触测试」观察不同工况。在项目菜单展开「工单排程」可设置数量、可投料时间、交期与优先级。
+4. 从「世界模型」进入多分支预测，从「AI 规划」运行 CEM。模型分支显示预测值，同一初始快照上的规则复演显示实际值。可将推荐动作应用于当前时刻。底部标签切换事件、设备轨道、生产指标及训练曲线。
+5. Ctrl+S 保存，Ctrl+Shift+S 另存，Ctrl+O 打开，Ctrl+N 新建，Ctrl+Z / Ctrl+Y 撤销重做，Delete 删除选中设备。Esc 退出原生全屏，窗口模式再次按 Esc 可确认退出。F11 在两种窗口状态间切换。关闭有修改的项目时可选择保存。
+6. 两侧面板可以收起，拖动分隔线可调整大小。将面板顶部的拖动手柄移到另一侧可交换停靠位置。视口右上角可单独展开三维画面。
+7. 从「数据采集」导出整条结构化轨迹或采集当前视口的 RGB、打包深度、语义图、实例图、相机参数及位姿。大批量同步渲染使用下方脚本。
+
+0.3.0 在每次改动项目后重新提取设备连接、工位和搬运特征。打开「世界模型」，点「比较未来分支」，可对照本条线未来 12–96 秒的预测和同一快照的仿真结果。面板给出的测试误差来自整类留出的仿真布局。[查看实验结果](docs/research/实验结果.md)
+
+## 实验室
+
+需要远程训练时，可在实验室设置中配置自己的 SSH 转发和服务令牌。
+
+服务页面显示实时显存、利用率、训练进度和检查点。训练使用新实验目录。选择 CUDA 时只分配没有计算进程且低利用率的卡。单卡训练已结束。四卡 DDP 的实际性能仍待空闲的四卡机时。
+
+重新部署可以运行 `scripts/remote/deploy.ps1`。脚本校验远端身份，建立新目录，在项目专用环境中安装 API 依赖，并创建独立的 tmux 会话。用 -TrainPython 和 -GpuPython 指定已有 CPU/CUDA PyTorch 解释器，用 -ServicePort 指定空闲的远端回环端口。访问令牌、SSH 密钥、开发依赖和参考图均不属于便携 EXE。
+
+## 复现结构化实验
+
+以下命令在工程根目录执行。训练和评估脚本需要 Python、PyTorch 和 NumPy。HDF5 工具另需 h5py，图形生成需要 Pillow 和 Matplotlib。使用新的数据文件和实验目录以保留交付记录。
+
+```powershell
+npm.cmd ci
+npm.cmd run headless
+node dist-headless/factory.cjs generate datasets/repeat.jsonl 600 48 609
+python world_model/train.py datasets/repeat.jsonl experiments/repeat --epochs 65 --batch 256 --seed 609 --device cpu --previous-weights experiments/physical-v2-cpu/weights.json
+npx.cmd tsx scripts/evaluate.ts experiments/repeat experiments/repeat/closed-loop.json
+python scripts/to_hdf5.py datasets/repeat.jsonl datasets/repeat.h5
+node dist-headless/factory.cjs audit-layouts datasets/repeat-audit.jsonl 90 48 19000017
+python scripts/audit_layouts.py datasets/repeat-audit.jsonl datasets/repeat.jsonl experiments/repeat experiments/physical-v2-cpu/weights.json experiments/repeat/external-audit.json
+```
+
+在服务器上使用单卡 CUDA 时，将设备选项改为 `--device cuda --amp`。多卡可以使用 `torchrun --standalone --nproc_per_node=4 world_model/train.py ... --device cuda --amp`。传入相同数据、种子与实验目录，并增加 `--resume`，即可恢复最新完整周期。独占卡调度工具 scripts/remote/wait_gpu.py 在连续两次空闲检查后启动训练，若发现其他用户开始使用该卡会退出本次占用并保留已完成的检查点。
+
+## 复现视觉与分层实验
+
+```powershell
+python scripts/generate_visual.py datasets/repeat-vision.h5 --episodes 30 --steps 14
+python world_model/vision.py prepare datasets/repeat-vision.h5 datasets/repeat-vision.npz
+python world_model/vision.py train datasets/repeat-vision.npz experiments/repeat-vision --epochs 30
+```
+
+采集在本机无头 Edge 中运行 Three.js，依赖 Python Playwright、本机 Edge 和已安装的 npm 依赖。每个 HDF5 组是一条独立轨迹，包含 T+1 个观测帧和 T 个动作。视觉原型评估见实验报告。桌面实时推演采用结构化模型。
+
+## 构建与验收
+
+本次原生工具链为 Node 24、Rust MSVC x64、Visual Studio 2022 C++ Build Tools 和系统 WebView2。正常使用 EXE 只需要系统运行时。
+
+```powershell
+npm.cmd run release
+python tests/ui_smoke.py
+python tests/native_smoke.py release/AI-Factory-Studio.exe
+python tests/data_integrity.py
+```
+
+构建脚本完成依赖安装、TypeScript 检查、仿真与模型测试、Rust 检查和 Tauri 2 Release 编译，最后生成单文件及 SHA-256 记录。原生验收会创建独立用户测试配置，并将 EXE 复制到新目录启动。添加 `--online` 可验证本机配置的实验室隧道。原生文件对话框往返另用 tests/native_dialogs.py 配合 Windows UI 驱动输入脚本输出的测试路径。
+
+| 工程入口 | 内容 |
+|---|---|
+| [实验结果](docs/research/实验结果.md) | CPU / RTX 4090 实测、曲线、闭环对照和视觉融合结果 |
+| [完整桌面权重](experiments/topology-v3-cpu/weights.json) | 布局与状态两条预测分支、归一化统计、混合参数和残差区间 |
+| [额外未见布局复核](experiments/topology-v3-cpu/external-audit.json) | 3 类新产线的逐类误差、对照和权重摘要 |
+| [完整训练记录](experiments/topology-v3-cpu/metrics.json) | 每轮训练与验证损失、逐时域误差、基线 |
+| [系统架构](docs/architecture/设计与边界.md) | 运动学、生产与物理边界、项目持久化和推演 |
+| [技术调研](docs/research/技术调研.md) | 八个上游项目的源码、许可证与论文 |
+| [视觉参考与迭代](docs/references/视觉迭代.md) | ImageGen 结构参考、渲染核对及修改 |
+| [构建记录](docs/verification/build.json) | 版本、平台、文件字节数及 SHA-256 |
+| [Windows 验收](docs/verification/native-tests.json) | 空目录、原生全屏、离线运行、恢复与服务器连接 |
+| [第三方许可](docs/licenses/third-party.txt) | 随版本提供的依赖声明及许可文本 |
+
+厂房尺寸、状态机和功耗曲线以虚拟示范线为依据。机械干涉使用包围体，产量、能耗和预测误差应按仿真实验结果解释。外部产线标定、设备控制器接线和真实生产安全验证超出本次软件的实测范围。

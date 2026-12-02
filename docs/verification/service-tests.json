@@ -1,0 +1,14 @@
+{
+  "server": "dell",
+  "unauthenticated_status": 401,
+  "websocket_gpu_count": 4,
+  "new_dataset": "data-20261202033425-5c317e",
+  "cpu_training_job": "train-20261202033426-fc0c41",
+  "cpu_epochs": 3,
+  "checkpoint_loaded": "topology-v3-cpu",
+  "dataset_version": 3,
+  "missing_layout_status": 422,
+  "torch_numpy_max_difference": 2.1155017915219787e-07,
+  "legacy_max_difference": 6.056007819665865e-07,
+  "planner_steps": 3
+}

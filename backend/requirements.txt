@@ -1,0 +1,6 @@
+fastapi>=0.110,<1
+uvicorn[standard]>=0.29,<1
+numpy>=1.24,<3
+# Training interpreter
+torch>=2.4
+h5py>=3.10

@@ -1,0 +1,118 @@
+import { rollerDeck } from './logistics';
+import * as T from 'three';
+import {
+  box,
+  cyl,
+  group,
+  bar,
+  feet,
+  plate,
+  panel,
+  stackLight,
+  bin,
+  glass,
+  steel,
+  ink,
+  silver,
+  ivory,
+  teal,
+  hardware,
+  type Mat,
+} from './primitives';
+import type { Device } from '../../../simulation-core/project';
+export function cnc(g: T.Group, m: Mat, d: Device) {
+  feet(g, 2.75, 1.83);
+  rollerDeck(g, 1.4, 1.68, 0.875, 0.48);
+  for (const x of [-0.52, 0.52]) box(g, steel, x, 0.66, 0.94, 0.08, 0.095, 1.5);
+  box(g, ink, 0, 0.25, 0, 3.12, 0.36, 2.16, true);
+  box(g, silver, 0, 0.46, 0, 3.1, 0.08, 2.12);
+  box(g, m, -1.21, 1.37, 0, 0.7, 1.82, 2.18, true);
+  box(g, m, 1.2, 1.37, 0, 0.73, 1.82, 2.18, true);
+  box(g, m, 0, 1.38, -0.96, 2.15, 1.84, 0.25, true);
+  box(g, m, 0, 2.23, -0.12, 2.99, 0.19, 1.95, true);
+  box(g, ink, 0, 2.43, -0.4, 1.12, 0.35, 0.96, true);
+  for (let i = 0; i < 8; i++) box(g, silver, -0.45 + i * 0.125, 2.61, -0.4, 0.035, 0.015, 0.58);
+  box(g, ink, 0, 0.66, -0.1, 1.8, 0.29, 1.56, true);
+  const table = group(g, 'table', 0, 0.85, 0.02);
+  box(table, silver, 0, 0.01, 0, 1.12, 0.11, 0.72);
+  for (let i = -2; i <= 2; i++) box(table, ink, 0, 0.072, i * 0.13, 1.08, 0.009, 0.018);
+  for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
+  cyl(table, steel, 0, 0.15, 0, 0.34, 0.13);
+  const spindle = group(g, 'spindle', 0, 1.87, -0.08);
+  box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
+  cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
+  cyl(spindle, ink, 0, -0.37, 0, 0.15, 0.12);
+  cyl(spindle, silver, 0, -0.48, 0, 0.065, 0.14);
+  const door = group(g, 'door', 0, 0, 0);
+  for (const x of [-0.8, 0.8]) box(door, ink, x, 1.42, 1.025, 0.12, 1.66, 0.1);
+  for (const y of [0.66, 2.17]) box(door, ink, 0, y, 1.025, 1.66, 0.15, 0.1);
+  box(door, glass, 0, 1.42, 1.02, 1.5, 1.4, 0.028);
+  bar(door, steel, [0.65, 1.05, 1.12], [0.65, 1.54, 1.12], 0.052);
+  for (const y of [1.05, 1.54]) bar(door, steel, [0.65, y, 1.04], [0.65, y, 1.12], 0.05);
+  panel(g, 1.18, 1.4, 1.13, 0.55);
+  plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);
+  for (let i = 0; i < 9; i++) box(g, ink, -1.2, 0.76 + i * 0.055, 1.099, 0.43, 0.02, 0.018);
+  // Hinged service hatch and stamped ventilation slots on the exposed side.
+  box(g, silver, 1.556, 1.34, -0.1, 0.018, 1.37, 1.69, true);
+  box(g, m, 1.572, 1.34, -0.1, 0.024, 1.3, 1.62, true);
+  for (let i = 0; i < 10; i++) box(g, ink, 1.588, 0.88 + i * 0.057, -0.29, 0.012, 0.019, 0.68);
+  for (const z of [-0.79, 0.56])
+    for (const y of [0.77, 1.91]) cyl(g, steel, 1.596, y, z, 0.042, 0.023, 'x', true);
+  box(g, ink, 1.606, 1.55, 0.44, 0.06, 0.23, 0.042, true);
+  plate(g, 'CAUTION', -0.99, 1.48, 1.107, 0.28, 0.08, '#d8aa52', '#22282a');
+  plate(g, '3 AXIS  /  VMC', -1.17, 1.72, 1.104, 0.52, 0.071, '#324047', '#c5d2cf');
+  for (const x of [-1.47, 1.47])
+    for (const y of [0.56, 2.1]) cyl(g, steel, x, y, 1.1, 0.036, 0.015, 'z', true);
+  stackLight(g, 1.25, 2.29, -0.62);
+  hardware(g, 0, 0.51, 0, 1.45, 0.97);
+}
+export function inspection(g: T.Group, m: Mat, d: Device) {
+  feet(g, 1.38, 1.06);
+  box(g, ink, 0, 0.46, 0, 1.55, 0.7, 1.22, true);
+  box(g, m, 0, 0.54, 0.6, 1.43, 0.59, 0.055, true);
+  box(g, steel, 0, 0.78, 0, 1.65, 0.09, 1.35);
+  rollerDeck(g, 1.65, 0, 0.875, 0.48);
+  for (const x of [-0.61, 0.61])
+    for (const z of [-0.46, 0.46]) box(g, silver, x, 1.35, z, 0.068, 0.94, 0.068);
+  box(g, m, 0, 1.85, 0, 1.58, 0.15, 1.22, true);
+  box(g, glass, 0, 1.36, -0.47, 1.23, 0.87, 0.024);
+  box(g, ink, 0, 1.62, 0, 0.31, 0.26, 0.27, true);
+  cyl(g, teal, 0, 1.45, 0, 0.22, 0.15);
+  cyl(g, steel, 0, 0.83, 0, 0.65, 0.035);
+  cyl(g, teal, 0, 0.85, 0, 0.44, 0.03);
+  panel(g, 0.59, 1.15, 0.7, 0.3);
+  plate(g, d.id, -0.28, 0.6, 0.639, 0.62, 0.14);
+  stackLight(g, -0.64, 1.89, -0.39);
+}
+export function assembly(g: T.Group, m: Mat, d: Device) {
+  feet(g, 1.5, 1.02);
+  for (const x of [-0.73, 0.73]) for (const z of [-0.49, 0.49]) box(g, silver, x, 0.5, z, 0.075, 0.87, 0.075);
+  box(g, m, 0, 0.95, 0, 1.8, 0.13, 1.3, true);
+  box(g, ink, 0, 1.08, 0, 0.95, 0.13, 0.65);
+  for (const x of [-0.5, 0.5]) box(g, steel, x, 1.4, -0.39, 0.1, 0.85, 0.1);
+  box(g, ink, 0, 1.76, -0.39, 1.1, 0.11, 0.3);
+  cyl(g, steel, 0, 1.51, -0.23, 0.16, 0.39);
+  panel(g, 0.68, 1.3, 0.32, 0.24);
+  bin(g, -0.64, 1.02, 0.23, 0.32, 0.2, 0.32);
+  plate(g, d.id, 0, 0.92, 0.66, 0.55, 0.105);
+}
+export function injection(g: T.Group, m: Mat, d: Device) {
+  feet(g, 3.7, 1.12);
+  rollerDeck(g, 1.64, 1.02);
+  box(g, ink, 0, 0.38, 0, 3.94, 0.56, 1.4, true);
+  box(g, m, -1.35, 1.02, 0, 0.91, 0.98, 1.39, true);
+  box(g, m, 0.27, 1.01, 0, 0.64, 0.94, 1.39, true);
+  for (const y of [0.72, 1.32])
+    for (const z of [-0.48, 0.48]) bar(g, steel, [-0.95, y, z], [0.13, y, z], 0.075);
+  box(g, glass, -0.48, 1.17, 0.58, 0.96, 0.76, 0.04);
+  cyl(g, silver, 1.18, 1.07, 0, 0.31, 1.33, 'x');
+  for (let i = 0; i < 5; i++) cyl(g, ink, 0.71 + i * 0.2, 1.07, 0, 0.36, 0.045, 'x');
+  const hopper = new T.Mesh(new T.ConeGeometry(0.34, 0.57, 20), silver);
+  hopper.rotation.z = Math.PI;
+  hopper.position.set(1.6, 1.61, 0);
+  g.add(hopper);
+  cyl(g, steel, 1.6, 1.92, 0, 0.67, 0.09);
+  panel(g, -1.37, 1.12, 0.74, 0.38);
+  stackLight(g, -1.65, 1.56, -0.39);
+  plate(g, d.id, 0.3, 0.43, 0.72, 0.68, 0.13);
+}

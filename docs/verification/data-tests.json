@@ -1,0 +1,39 @@
+{
+  "topology_v3_digest": "4ac97c12f4305c90faab39f541ff22da1f01f9af591f9c57896e68479d1ffd4f",
+  "topology_v3_rows": 28800,
+  "topology_v3_split_families": {
+    "train": [
+      "arm-cnc",
+      "arm-relay",
+      "assembly",
+      "belt",
+      "cart-qc",
+      "cnc",
+      "demo",
+      "merge-cnc",
+      "parallel-cnc",
+      "two-cnc"
+    ],
+    "validation": [
+      "arm-inspection",
+      "cnc-assembly"
+    ],
+    "test": [
+      "cart-assembly",
+      "parallel-inspected",
+      "relay-machining"
+    ]
+  },
+  "frozen_external_audit_episodes": 90,
+  "physical_v2_rows": 12960,
+  "physical_v2_digest": "9d83fab4c2c7f5e4849b94dfbc2e812e830600e37c260c540b580e47c7ba84f1",
+  "data_sha256": "cc0d76eaed3efdd44301fb422fe186bdb10467ccc4b51d10ec5adb52d7c106b0",
+  "structured_rows": 12960,
+  "structured_episodes": 180,
+  "visual_frames": 450,
+  "visual_episode_splits": {
+    "train": 24,
+    "validation": 3,
+    "test": 3
+  }
+}

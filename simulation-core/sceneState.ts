@@ -1,0 +1,132 @@
+import type { Device, Point, Project } from './project';
+import type { Layout } from './layout';
+import type { Part, Snapshot, Unit } from './engine';
+import { atArm, keyOfPlan, restPose, tip } from './armMotion';
+import { atDistance } from './route';
+import { carrierPosition, loadPosition } from './carrier';
+import { between, clamp01, mix, smooth, stationPoint, support, type XYZ } from './geometry';
+
+export interface DevicePose {
+  progress: number;
+  position: Point;
+  joints: number[];
+  aperture: number;
+  phase: string;
+}
+export interface VisiblePart {
+  id: number;
+  owner: string;
+  point: XYZ;
+}
+export interface SceneState {
+  stations: Record<string, DevicePose>;
+  parts: Map<number, VisiblePart>;
+}
+const progress = (u?: Unit) => (u?.active ? clamp01(1 - u.remaining / u.duration) : 0);
+function beltPoint(d: Device, part: Part, f: number): XYZ {
+  const target = support(d, f);
+  return part.entry && f < 0.12 ? between(part.entry, target, smooth(f / 0.12)) : target;
+}
+function positionOf(d: Device, u: Unit, part: Part, f: number, layout: Layout): XYZ {
+  if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0);
+  if (d.kind === 'agv') return loadPosition(d, layout.routes[d.id], f, part.entry, u.exit);
+  if (d.kind === 'robot' && u.job) {
+    const plan = layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
+    if (plan) return tip(d, atArm(plan, u.job.elapsed).joints);
+  }
+  return stationPoint(d, f, part.entry);
+}
+function partsOf(project: Project, layout: Layout, s: Snapshot) {
+  const result = new Map<number, { visible: VisiblePart; part: Part; active: boolean }>();
+  for (const d of project.devices) {
+    const u = s.units[d.id];
+    if (!u) continue;
+    for (const part of u.active ? [u.active, ...u.queue] : u.queue) {
+      const active = u.active === part;
+      const point = positionOf(d, u, part, active ? progress(u) : 0, layout);
+      result.set(part.id, { visible: { id: part.id, owner: d.id, point }, part, active });
+    }
+  }
+  return result;
+}
+export function sceneState(
+  project: Project,
+  layout: Layout,
+  after: Snapshot,
+  before = after,
+  alpha = 1,
+): SceneState {
+  alpha = clamp01(alpha);
+  const current = partsOf(project, layout, after);
+  const previous = before === after ? current : partsOf(project, layout, before);
+  const parts = new Map<number, VisiblePart>();
+  const stations: Record<string, DevicePose> = {};
+  for (const [id, now] of current) {
+    const old = previous.get(id);
+    if (!old && before !== after && alpha < 1) continue;
+    parts.set(
+      id,
+      old
+        ? {
+            ...now.visible,
+            owner: alpha < 1 ? old.visible.owner : now.visible.owner,
+            point: between(old.visible.point, now.visible.point, alpha),
+          }
+        : now.visible,
+    );
+  }
+  for (const [id, old] of previous) if (!current.has(id) && alpha < 1) parts.set(id, old.visible);
+  for (const d of project.devices) {
+    const u = after.units[d.id],
+      v = before.units[d.id] ?? u;
+    if (!u) continue;
+    const same = !!u.active && u.active.id === v.active?.id;
+    const f = same
+      ? mix(progress(v), progress(u), alpha)
+      : v.active
+        ? mix(progress(v), 1, alpha)
+        : progress(u);
+    const pose: DevicePose = {
+      progress: f,
+      position: [d.x, d.z],
+      joints: d.kind === 'robot' ? restPose(d) : d.joints,
+      aperture: 1,
+      phase: '',
+    };
+    stations[d.id] = pose;
+    if (d.kind === 'agv') {
+      const route = layout.routes[d.id];
+      if (same) pose.position = carrierPosition(route, f);
+      else if (v.returnLeft)
+        pose.position = atDistance(route, mix(v.returnLeft, u.returnLeft ?? 0, alpha) / v.returnTotal!);
+      else
+        pose.position = [mix(v.position[0], u.position[0], alpha), mix(v.position[1], u.position[1], alpha)];
+    }
+    if (d.kind === 'robot') {
+      const j = u.job ?? v.job;
+      if (j) {
+        const plan = layout.plans[keyOfPlan(d.id, j.from, j.to)];
+        if (plan) {
+          const start = v.job?.partId === j.partId ? v.job.elapsed : 0;
+          const t = mix(start, u.job?.elapsed ?? plan.duration, alpha),
+            arm = atArm(plan, t);
+          pose.joints = arm.joints;
+          pose.aperture = arm.aperture;
+          pose.phase = arm.label;
+          const part = parts.get(j.partId);
+          if (part && t >= plan.gripAt && t <= plan.releaseAt) part.point = tip(d, arm.joints);
+        }
+      }
+    } else if (d.kind === 'conveyor') {
+      for (const item of u.active ? [u.active, ...u.queue] : u.queue) {
+        const prev = previous.get(item.id);
+        if (prev?.visible.owner === d.id) {
+          parts.get(item.id)!.point = beltPoint(d, item, mix(prev.part.belt ?? 0, item.belt ?? 0, alpha));
+        }
+      }
+    } else if (same) {
+      parts.get(u.active!.id)!.point = positionOf(d, u, u.active!, f, layout);
+    }
+  }
+  return { stations, parts };
+}

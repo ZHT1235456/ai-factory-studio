@@ -1,0 +1,102 @@
+import * as T from 'three';
+import type { Device } from '../../../simulation-core/project';
+import { axes, forward } from '../../../simulation-core/kinematics';
+import {
+  clamp01,
+  cncLane,
+  cncShuttle,
+  partHalfHeight,
+  partRadius,
+  scales,
+  smooth,
+} from '../../../simulation-core/geometry';
+import type { DevicePose, VisiblePart } from '../../../simulation-core/sceneState';
+
+export function bindMotion(model: T.Object3D, d: Device) {
+  const node = (s: string) => model.getObjectByName(s);
+  const joints = d.kind === 'robot' ? axes.map((_, i) => node('joint' + i)) : [];
+  const fingers = [node('finger-1'), node('finger1')],
+    door = node('door'),
+    spindle = node('spindle'),
+    table = node('table'),
+    lift = node('lift'),
+    stack = node('stacker');
+  return (p: DevicePose) => {
+    for (let i = 0; i < joints.length; i++)
+      if (joints[i]) joints[i]!.rotation[axes[i]] = T.MathUtils.degToRad(p.joints[i]);
+    if (joints.length) {
+      const axis = new T.Vector3().setFromMatrixColumn(forward(p.joints), 0);
+      const [sx, sy, sz] = scales(d);
+      const jaw = partRadius / Math.hypot(axis.x * sx, axis.y * sy, axis.z * sz) + 0.034 + p.aperture * 0.068;
+      for (let i = 0; i < 2; i++) if (fingers[i]) fingers[i]!.position.x = (i === 0 ? -1 : 1) * jaw;
+    }
+    if (table) {
+      const out = cncShuttle(p.progress);
+      table.position.z = 0.02 + (cncLane - 0.02) * out;
+      table.position.y = 0.85 - 0.19 * out;
+      const phase = clamp01((p.progress - 0.12) / 0.88);
+      const closed = smooth((phase - 0.36) / 0.07) * (1 - smooth((phase - 0.6) / 0.08));
+      if (door) door.position.x = -1.67 * (1 - closed);
+      if (spindle) {
+        const cut = clamp01((phase - 0.43) / 0.17);
+        spindle.position.y = 1.87 - 0.33 * Math.sin(Math.PI * cut);
+        spindle.rotation.y = cut * 24;
+      }
+    }
+    if (lift) lift.position.y = 0.35 + Math.sin(p.progress * Math.PI) * 1.7;
+    if (stack) stack.position.x = -0.8 + Math.sin(p.progress * Math.PI) * 1.6;
+  };
+}
+// One scene object follows one workpiece ID throughout its entire life.
+export function workpieceLayer() {
+  const group = new T.Group(),
+    half = partHalfHeight,
+    r = partRadius;
+  const points = [
+    [0.039, -half],
+    [r - 0.009, -half],
+    [r, -half + 0.009],
+    [r, half - 0.009],
+    [r - 0.009, half],
+    [0.039, half],
+    [0.033, half - 0.008],
+    [0.033, -half + 0.008],
+    [0.039, -half],
+  ];
+  const geo = new T.LatheGeometry(
+    points.map(([x, y]) => new T.Vector2(x, y)),
+    24,
+  );
+  const mat = new T.MeshStandardMaterial({ color: '#d6d6bb', roughness: 0.29, metalness: 0.72 });
+  const meshes = new Map<number, T.Mesh>();
+  function update(parts: Map<number, VisiblePart>) {
+    for (const [id, m] of meshes)
+      if (!parts.has(id)) {
+        group.remove(m);
+        meshes.delete(id);
+      }
+    for (const { id, owner, point } of parts.values()) {
+      let m = meshes.get(id);
+      if (!m) {
+        m = new T.Mesh(geo, mat);
+        m.name = '工件 #' + id;
+        m.userData.part = id;
+        m.castShadow = true;
+        group.add(m);
+        meshes.set(id, m);
+      }
+      m.userData.owner = owner;
+      m.position.set(...point);
+    }
+  }
+  return {
+    group,
+    update,
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+      group.clear();
+      meshes.clear();
+    },
+  };
+}

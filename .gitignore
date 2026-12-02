@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+.cache/
+__pycache__/
+*.pyc
+.venv/
+*.log
+src-tauri/gen/
+playwright-report/
+test-results/
+.env
+*.token
+.ruff_cache/
+.pytest_cache/
+*.partial

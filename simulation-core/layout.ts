@@ -1,0 +1,175 @@
+import { armPlan, parkedArm, keyOfPlan, type ArmPlan } from './armMotion';
+import { armEnvelopes, distance, envelopes, overlap, support, type XYZ } from './geometry';
+import { length, planRoute } from './route';
+import { productive, type Device, type Point, type Project } from './project';
+
+export interface LayoutIssue {
+  devices: string[];
+  message: string;
+}
+export interface Interface {
+  exit: XYZ;
+  entry: XYZ;
+}
+export interface Layout {
+  routes: Record<string, Point[]>;
+  plans: Record<string, ArmPlan>;
+  edges: Record<string, Interface>;
+  issues: LayoutIssue[];
+  obstructed: string[];
+}
+export const edgeKey = (a: string, b: string) => JSON.stringify([a, b]);
+export const horizontalTolerance = 0.08;
+export const heightTolerance = 0.025;
+function docks(d: Device, output: boolean, route?: Point[]) {
+  if (d.kind === 'agv') {
+    const center = output ? route?.at(-1) : route?.[0];
+    return [0, 1].map((f) => ({
+      point: support(d, f, center),
+      inner: support(d, f === 0 ? 0.1 : 0.9, center),
+    }));
+  }
+  return [{ point: support(d, output ? 1 : 0), inner: support(d, output ? 0.98 : 0.02) }];
+}
+export function fitInterface(a: Device, b: Device, routes: Record<string, Point[]>): Interface | string {
+  const pairs = docks(a, true, routes[a.id]).flatMap((from) =>
+    docks(b, false, routes[b.id]).map((to) => ({ from, to })),
+  );
+  pairs.sort((x, y) => distance(x.from.point, x.to.point) - distance(y.from.point, y.to.point));
+  const { from, to } = pairs[0],
+    out = from.point,
+    entry = to.point;
+  const gap = Math.hypot(out[0] - entry[0], out[2] - entry[2]),
+    level = Math.abs(out[1] - entry[1]);
+  if (gap > horizontalTolerance)
+    return '端口水平间距 ' + gap.toFixed(2) + ' m，需在 ' + horizontalTolerance + ' m 内对接';
+  if (level > heightTolerance)
+    return '台面高差 ' + level.toFixed(3) + ' m，需在 ' + heightTolerance + ' m 内对接';
+  const ax = out[0] - from.inner[0],
+    az = out[2] - from.inner[2],
+    bx = to.inner[0] - entry[0],
+    bz = to.inner[2] - entry[2];
+  if (ax * bx + az * bz < 0.86 * Math.hypot(ax, az) * Math.hypot(bx, bz))
+    return '进出料方向不一致，请旋转设备对接端口';
+  return { exit: out, entry };
+}
+export function compileLayout(p: Project): Layout {
+  const layout: Layout = { routes: {}, plans: {}, edges: {}, issues: [], obstructed: [] };
+  const byId = new Map(p.devices.map((d) => [d.id, d]));
+  const bodies = p.devices.map((d) => ({ d, boxes: envelopes(d) }));
+  const blocked = new Set<string>();
+  const issue = (devices: string[], message: string) => layout.issues.push({ devices, message });
+  for (let i = 0; i < bodies.length; i++) {
+    const { d, boxes } = bodies[i];
+    if (
+      d.kind === 'conveyor' &&
+      ((d.depth * d.scale * 0.86) / 0.9 < 0.22 || distance(support(d, 0), support(d, 1)) < 0.22)
+    ) {
+      blocked.add(d.id);
+      issue([d.id], '输送面尺寸小于标准工件及侧向间隙');
+    }
+    if (d.kind === 'agv') {
+      layout.routes[d.id] = planRoute(p, d);
+      if (length(layout.routes[d.id]) < 0.1) {
+        blocked.add(d.id);
+        issue([d.id], '搬运路线未到达卸料点，检查路点和车身净空');
+      }
+    }
+    for (let j = i + 1; j < bodies.length; j++) {
+      const b = bodies[j];
+      if (!productive(d) && !productive(b.d)) continue;
+      if (boxes.some((x) => b.boxes.some((y) => overlap(x, y, -0.025)))) {
+        blocked.add(d.id);
+        blocked.add(b.d.id);
+        issue([d.id, b.d.id], '设备实体重叠，请移动或旋转设备');
+      }
+    }
+  }
+  layout.obstructed = [...blocked];
+  for (const [ai, bi] of p.links) {
+    const a = byId.get(ai)!,
+      b = byId.get(bi)!;
+    if (!productive(a) || !productive(b) || a.kind === 'sink' || b.kind === 'source') {
+      issue([ai, bi], '设备不支持该方向的物料交接');
+      continue;
+    }
+    if (blocked.has(ai) || blocked.has(bi)) continue;
+    if (a.kind === 'robot' || b.kind === 'robot') {
+      if (a.kind === 'robot' && b.kind === 'robot')
+        issue([ai, bi], '双臂直接递件需要同步控制，请添加固定交接台');
+      continue;
+    }
+    const result = fitInterface(a, b, layout.routes);
+    if (typeof result === 'string') issue([ai, bi], result);
+    else layout.edges[edgeKey(ai, bi)] = result;
+  }
+  for (const arm of p.devices.filter((d) => d.kind === 'robot' && !blocked.has(d.id))) {
+    const upstream = p.links.filter((l) => l[1] === arm.id).map((l) => byId.get(l[0])!);
+    const downstream = p.links.filter((l) => l[0] === arm.id).map((l) => byId.get(l[1])!);
+    if (!upstream.length || !downstream.length) issue([arm.id], '机械臂需要取件和放件工位');
+    const nearby = bodies
+      .filter((b) => b.d.id !== arm.id && b.d.kind !== 'agv')
+      .flatMap(({ d }) =>
+        (d.kind === 'robot' ? [...armEnvelopes(d), ...parkedArm(d)] : armEnvelopes(d)).map((box) => ({
+          id: d.id,
+          box,
+        })),
+      );
+    for (const a of upstream)
+      for (const b of downstream) {
+        if (
+          [a, b].some((d) => blocked.has(d.id) || !productive(d) || d.kind === 'robot') ||
+          a.kind === 'sink' ||
+          b.kind === 'source'
+        )
+          continue;
+        if (a.id === b.id) {
+          issue([a.id, arm.id], '取放不可占用同一工位');
+          continue;
+        }
+        const pick = a.kind === 'agv' ? support(a, 0.5, layout.routes[a.id].at(-1)) : support(a, 1);
+        const place = b.kind === 'agv' ? support(b, 0.5, layout.routes[b.id][0]) : support(b, 0);
+        const reach = 2.5 * Math.max(arm.width / 1.65, arm.depth / 1.65, arm.height / 2.15) * arm.scale;
+        const near = nearby.filter(
+          (o) => Math.hypot(o.box.x - arm.x, o.box.z - arm.z) <= reach + Math.hypot(o.box.hx, o.box.hz),
+        );
+        for (const [d, pos] of [
+          [a, layout.routes[a.id]?.at(-1)],
+          [b, layout.routes[b.id]?.[0]],
+        ] as const)
+          if (d.kind === 'agv' && pos)
+            near.push(...armEnvelopes({ ...d, x: pos[0], z: pos[1] }).map((box) => ({ id: d.id, box })));
+        const result = armPlan(arm, a.id, b.id, pick, place, near);
+        if (typeof result === 'string') issue([a.id, arm.id, b.id], result);
+        else layout.plans[keyOfPlan(arm.id, a.id, b.id)] = result;
+      }
+  }
+  for (const d of p.devices.filter(productive)) {
+    if (d.kind !== 'source' && !p.links.some((l) => l[1] === d.id)) issue([d.id], '尚未连接上游供料');
+    if (d.kind !== 'sink' && !p.links.some((l) => l[0] === d.id)) issue([d.id], '尚未连接下游出料');
+  }
+  const nodes = p.devices.filter(productive);
+  for (const direction of ['source', 'sink'] as const) {
+    const paths = new Map<string, string[]>();
+    for (const [a, b] of p.links) {
+      const [from, to] = direction === 'source' ? [a, b] : [b, a];
+      const next = paths.get(from) ?? [];
+      next.push(to);
+      paths.set(from, next);
+    }
+    const open = nodes.filter((d) => d.kind === direction).map((d) => d.id),
+      seen = new Set(open);
+    while (open.length)
+      for (const id of paths.get(open.pop()!) ?? [])
+        if (!seen.has(id)) {
+          seen.add(id);
+          open.push(id);
+        }
+    const missing = nodes
+      .filter((d) => !seen.has(d.id) && !layout.issues.some((issue) => issue.devices.includes(d.id)))
+      .map((d) => d.id);
+    if (missing.length)
+      issue(missing, direction === 'source' ? '工艺路径未连通原料供给站' : '工艺路径未通往成品出口');
+  }
+  return layout;
+}
