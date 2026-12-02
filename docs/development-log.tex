@@ -22,6 +22,27 @@ AI Factory Studio 将工艺布局编辑、离散时间仿真和动作条件预�
 系统以设备、端口及有向工艺连接描述产线。用户可从 23 类设备中选择工位，设置位置、朝向、加工节拍与缓冲容量。规则内核每秒推进一次物料和设备状态。三维视图按交接阶段更新工件姿态；预测模块从当前快照出发，每一步估计一个 12 秒控制窗。两种时间尺度分别服务于工艺复演和生产指标预测。
 \shot{workspace}{发布版工作台。中央视口用于检查设备位置和物料运动，右侧预测摘要给出当前控制下未来 48 秒的预计出库量。}
 \clearpage
+\section{技术栈与运行架构}
+Windows 客户端由 Rust 原生宿主和 WebView2 工作台组成。工艺步进、三维显示和模型推理在本机执行；训练工具可独立运行在 CPU 或 GPU 上。两端以产线特征、轨迹和模型权重交换数据。
+
+\begin{table}[ht]\centering\small
+\caption{桌面版 v0.3.3 的技术选型与模块职责}
+\begin{tabular}{@{}p{2.2cm}p{4.1cm}p{8.1cm}@{}}\toprule
+模块 & 技术选型 & 工程职责\\\midrule
+桌面宿主 & Tauri 2、Rust、WebView2 & 加载 Vite 构建的界面资源，通过 Tauri IPC 提供原生文件对话框、工程恢复和 SSH 隧道管理。\\[3pt]
+编辑与监测 & React 19、TypeScript、Zustand、ECharts & React 组织设备面板与向导，Zustand 管理编辑及仿真状态，ECharts 绘制指标与实验曲线。\\[3pt]
+三维与接触 & React Three Fiber 9、Three.js、Rapier 3D (WASM) & 前两者将设备与工件姿态绘制到 WebGL 视口；Rapier 以碰撞体表示设备包围体，执行空间接触检测。\\[3pt]
+生产仿真 & TypeScript、Node.js、esbuild & 共享内核处理工序、队列和端口交接。esbuild 将同一内核打包为 Node.js 命令行程序，用于批量生成轨迹。\\[3pt]
+训练与推理 & Python、PyTorch、NumPy、TypeScript & PyTorch 训练 JEPA，导出 JSON 权重及归一化统计；桌面端读取权重并用 TypeScript 执行前向计算。\\[3pt]
+实验服务 & FastAPI、Uvicorn、h5py & 实验室服务提供训练任务和状态查询；离线数据工具可将轨迹转为 HDF5，供批量分析与复用。\\\bottomrule
+\end{tabular}\end{table}
+
+\subsection*{一次布局修改如何传到预测侧栏}
+以移动成品出口为例。编辑器先更新工程坐标，仿真内核据此重新检查交接端口，并从新布局提取静态特征。运行时，内核按当前工序和缓冲容量推进状态；三维视口读取设备与工件姿态，预测侧栏取两帧生产观测、布局特征和当前控制动作，调用本地模型向前推演。保存工程时，界面才通过 Tauri IPC 调用原生文件操作。这条调用链使离线用户也能编辑、复演并查看预测。
+
+\subsection*{训练结果如何进入可执行文件}
+无头程序按控制窗导出 JSONL 轨迹，Python 读取其中的状态、动作与布局描述完成训练及校准。权重文件随前端资源进入 Tauri 发布包；构建时使用 Node.js、Rust MSVC 工具链和 Visual Studio C++ Build Tools。接入实验室时，桌面经 SSH 隧道访问 FastAPI 服务，用户可以查看 GPU 状态与训练进度。
+\clearpage
 \section{工艺交接与运动连续性}
 工艺连接给出工件的下一个目的地，端口几何决定固定设备间能否直接交接。设上下游端口在水平面内的投影为 $p_o,p_i$，台面高度为 $h_o,h_i$。在端口朝向匹配的前提下，直接交接须满足
 \[
