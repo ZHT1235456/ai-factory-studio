@@ -1,0 +1,6 @@
+{
+  "numpy_pytorch_max_abs": 7.566913895473704e-07,
+  "steps": 4,
+  "features": 26,
+  "environment_reset_step": true
+}
