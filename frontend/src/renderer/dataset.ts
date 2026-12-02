@@ -4,7 +4,7 @@ import { Factory, WINDOW } from '../../../simulation-core/engine';
 import { rng, randomProject, specs, type Device } from '../../../simulation-core/project';
 import { buildAsset } from '../procedural';
 import { bindMotion, workpieceLayer } from '../procedural/motion';
-import { sceneState } from '../../../simulation-core/sceneState';
+import { sceneState, trayInstanceLabel } from '../../../simulation-core/sceneState';
 import { floor } from './floor';
 const canvas = document.getElementById('frame') as HTMLCanvasElement;
 const gl = new T.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
@@ -112,7 +112,7 @@ function frame() {
     poses: number[][] = [],
     joints: number[][] = [];
   const frameState = sceneState(sim.p, sim.layout, sim.state);
-  pieces.update(frameState.parts);
+  pieces.update(frameState.parts, frameState.trays);
   for (const { d, g, animate } of parts) {
     const u = sim.state.units[d.id],
       motion = frameState.stations[d.id],
@@ -144,14 +144,17 @@ function frame() {
   scene.overrideMaterial = null;
   scene.background = new T.Color(0);
   for (const l of labels) l.o.material = l.semantic;
-  const partMaterial = (pieces.group.children[0] as T.Mesh | undefined)?.material;
-  for (const m of pieces.group.children as T.Mesh[]) m.material = label(kinds.length + 1);
+  const materials = (pieces.group.children as T.Mesh[]).map((m) => m.material);
+  for (const m of pieces.group.children as T.Mesh[])
+    m.material = label(m.userData.tray ? kinds.indexOf('pallet') + 1 : kinds.length + 1);
   const semantic = image();
   for (const l of labels) l.o.material = l.instance;
   for (const m of pieces.group.children as T.Mesh[])
-    m.material = label(sim.p.devices.length + m.userData.part);
+    m.material = label(
+      m.userData.tray ? trayInstanceLabel(m.userData.tray) : sim.p.devices.length + m.userData.part,
+    );
   const ids = image();
-  if (partMaterial) for (const m of pieces.group.children as T.Mesh[]) m.material = partMaterial;
+  (pieces.group.children as T.Mesh[]).forEach((m, i) => (m.material = materials[i]));
   for (const l of labels) l.o.material = l.original;
   const clean = sim.observe(),
     measured = [...clean];
@@ -165,6 +168,7 @@ function frame() {
     instance: ids,
     devices,
     workpieces: [...frameState.parts.values()].map((x) => ({ ...x, label: sim.p.devices.length + x.id })),
+    trays: [...frameState.trays.values()].map((x) => ({ ...x, label: trayInstanceLabel(x.id) })),
     poses,
     joints,
     observation: clean,

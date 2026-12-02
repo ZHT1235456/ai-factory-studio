@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
-import { send, notify } from '../editor/store';
-import savedWeights from '../../../experiments/topology-v3-cpu/weights.json';
+import { send, notify, useStudio } from '../editor/store';
 import savedReport from '../../../experiments/topology-v3-cpu/metrics.json';
+import loopReport from '../../../experiments/circulation-v4-cpu/metrics.json';
 interface GPU {
   index: number;
   name: string;
@@ -30,7 +30,7 @@ export const useLab = create<{
   status: Remote | null;
   label: string;
   model: string;
-  report: typeof savedReport;
+  report: typeof savedReport | typeof loopReport;
 }>(() => ({
   url: 'http://127.0.0.1:18609',
   token: '',
@@ -99,10 +99,17 @@ export async function connect(url: string, token: string, alias?: string) {
 }
 export async function loadModel(run: string) {
   const res = await request('/v1/models/' + encodeURIComponent(run));
-  send('weights', { weights: res.weights });
+  send('weights', { weights: res.weights, name: run });
   useLab.setState({ model: run, report: res.metrics });
   notify('已加载检查点 ' + run);
 }
 export function initModel() {
-  send('weights', { weights: savedWeights });
+  const select = (name: string) => {
+    if (name === 'topology-v3-cpu' || name === 'circulation-v4-cpu')
+      useLab.setState({ model: name, report: name === 'topology-v3-cpu' ? savedReport : loopReport });
+  };
+  select(useStudio.getState().modelName);
+  return useStudio.subscribe((next, prev) => {
+    if (next.modelName !== prev.modelName) select(next.modelName);
+  });
 }

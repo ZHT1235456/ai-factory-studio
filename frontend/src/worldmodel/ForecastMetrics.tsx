@@ -1,8 +1,17 @@
-import { fields } from '../../../simulation-core/engine';
+import { loopFields } from '../../../simulation-core/engine';
 import type { Device, Kind } from '../../../simulation-core/project';
 
-type Metric = [(typeof fields)[number], string, string, Kind?];
+type Metric = [(typeof loopFields)[number], string, string, Kind?];
 const groups: [string, Metric[]][] = [
+  [
+    '闭环周转',
+    [
+      ['freePallets', '上料位空盘', '只'],
+      ['returnPallets', '在线空盘', '只'],
+      ['reworkWip', '返修在制', '件'],
+      ['outstanding', '尚欠交付', '件'],
+    ],
+  ],
   [
     '产出与消耗',
     [
@@ -79,39 +88,41 @@ export function ForecastMetrics({ rows, devices }: { rows: number[][] | null; de
               ))}
             </tr>
           </thead>
-          {groups.map(([group, metrics]) => (
-            <tbody key={group}>
-              <tr className="forecast-group">
-                <th colSpan={5}>
-                  {group}
-                  {group === '首台搬运车' ? ' · ' + (cart?.id ?? '未配置') : ''}
-                  {group === '产出与消耗'
-                    ? ' · 各 12 秒内'
-                    : group === '在制品与等待'
-                      ? ' · 时段末，按设备类别汇总'
-                      : group === '设备状态'
-                        ? ' · 时段末'
-                        : ''}
-                </th>
-              </tr>
-              {metrics.map(([key, label, unit, kind]) => (
-                <tr key={key}>
-                  <th scope="row">
-                    {label} <small>{unit}</small>
+          {groups
+            .filter(([group]) => group !== '闭环周转' || last?.length === loopFields.length)
+            .map(([group, metrics]) => (
+              <tbody key={group}>
+                <tr className="forecast-group">
+                  <th colSpan={5}>
+                    {group}
+                    {group === '首台搬运车' ? ' · ' + (cart?.id ?? '未配置') : ''}
+                    {group === '产出与消耗'
+                      ? ' · 各 12 秒内'
+                      : group === '在制品与等待'
+                        ? ' · 时段末，按设备类别汇总'
+                        : group === '设备状态'
+                          ? ' · 时段末'
+                          : ''}
                   </th>
-                  {[0, 1, 2, 3].map((i) => (
-                    <td key={i}>
-                      {kind && !devices.some((d) => d.kind === kind)
-                        ? '—'
-                        : key === 'machines' && rows
-                          ? rows[i][17].toFixed(0)
-                          : format(rows?.[i][fields.indexOf(key)], unit)}
-                    </td>
-                  ))}
                 </tr>
-              ))}
-            </tbody>
-          ))}
+                {metrics.map(([key, label, unit, kind]) => (
+                  <tr key={key}>
+                    <th scope="row">
+                      {label} <small>{unit}</small>
+                    </th>
+                    {[0, 1, 2, 3].map((i) => (
+                      <td key={i}>
+                        {kind && !devices.some((d) => d.kind === kind)
+                          ? '—'
+                          : key === 'machines' && rows
+                            ? rows[i][17].toFixed(0)
+                            : format(rows?.[i][loopFields.indexOf(key)], unit)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
         </table>
       </div>
     </details>

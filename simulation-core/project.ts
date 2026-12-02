@@ -52,7 +52,11 @@ export interface Device {
   joints: number[];
   route: Point[];
   section: Section;
+  palletCount?: number;
 }
+export type Circuit =
+  | { kind: 'pallet'; stops: string[] }
+  | { kind: 'rework'; stops: string[]; station: string; limit: number; recoverable: number };
 export interface WorkOrder {
   id: string;
   quantity: number;
@@ -68,7 +72,20 @@ export interface Project {
   orders?: WorkOrder[];
   devices: Device[];
   links: [string, string][];
+  circuits?: Circuit[];
+  autoDispatch?: boolean;
 }
+export function transportLinks(p: Project): [string, string][] {
+  if (!p.circuits?.length) return p.links;
+  const edges = new Map(p.links.map((edge) => [JSON.stringify(edge), edge]));
+  for (const { stops } of p.circuits)
+    for (let i = 1; i < stops.length; i++) {
+      const edge: [string, string] = [stops[i - 1], stops[i]];
+      edges.set(JSON.stringify(edge), edge);
+    }
+  return [...edges.values()];
+}
+export const usesCirculation = (p: Project) => !!p.circuits?.length || p.devices.some((d) => !!d.palletCount);
 export const productive = (d: Device) =>
   !['设施'].includes(specs[d.kind][2]) && !['pallet', 'tote', 'rack'].includes(d.kind);
 export const colorFor = (k: Kind) =>
@@ -182,6 +199,46 @@ export function demo(): Project {
   };
 }
 export const copy = <T>(x: T): T => structuredClone(x);
+export function closedLoopDemo(): Project {
+  const p = demo();
+  p.name = '精密加工示范线 · 闭环交付';
+  p.order = 20;
+  p.autoDispatch = true;
+  p.orders = [{ id: 'WO-20', quantity: 20, priority: 1, release: 0, due: 1500 }];
+  p.devices[0].palletCount = 6;
+  const cart = device('agv', 'AGV-RT', -1.5, 3.1, '空托盘回送');
+  cart.name = '托盘与返修回送车';
+  cart.route = [
+    [0, 0],
+    [-7.35, 0],
+    [-7.35, -3.85],
+  ];
+  p.devices.push(cart);
+  p.circuits = [
+    { kind: 'pallet', stops: ['OUT-01', cart.id, 'IN-01'] },
+    {
+      kind: 'rework',
+      station: 'CNC-02',
+      stops: [
+        'QC-01',
+        'AGV-01',
+        'AS-01',
+        'OUT-01',
+        cart.id,
+        'IN-01',
+        'CV-01',
+        'CNC-01',
+        'RB-01',
+        'CNC-02',
+        'CV-02',
+        'QC-01',
+      ],
+      limit: 1,
+      recoverable: 0.65,
+    },
+  ];
+  return p;
+}
 const bounded = (n: unknown, lo: number, hi: number) =>
   typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
 export function parseProject(text: string): Project {
@@ -201,6 +258,7 @@ export function parseProject(text: string): Project {
   )
     throw Error('无效的项目、随机种子或订单');
   const ids = new Set<string>();
+  if (p.autoDispatch !== undefined && typeof p.autoDispatch !== 'boolean') throw Error('自动调度设置无效');
   if (p.orders !== undefined) {
     if (
       !Array.isArray(p.orders) ||
@@ -274,6 +332,11 @@ export function parseProject(text: string): Project {
     )
       throw Error('轨迹或缓冲区无效');
     Object.assign(item, d);
+    if (
+      d.palletCount !== undefined &&
+      (d.kind !== 'source' || !Number.isInteger(d.palletCount) || !bounded(d.palletCount, 0, 64))
+    )
+      throw Error('供给站的周转托盘数须为 0 至 64 的整数');
   }
   const edges = new Set<string>();
   for (const pair of p.links) {
@@ -286,6 +349,43 @@ export function parseProject(text: string): Project {
     )
       throw Error('工艺连接无效');
     edges.add(JSON.stringify(pair));
+  }
+  if (p.circuits !== undefined) {
+    if (!Array.isArray(p.circuits) || p.circuits.length > 128) throw Error('回路配置无效');
+    const unique = new Set<string>();
+    const devices = new Map(p.devices.map((d) => [d.id, d]));
+    for (const c of p.circuits) {
+      if (
+        !c ||
+        !Array.isArray(c.stops) ||
+        c.stops.length < 2 ||
+        c.stops.length > 64 ||
+        c.stops.some((id, i) => !devices.has(id) || !productive(devices.get(id)!) || id === c.stops[i - 1])
+      )
+        throw Error('回路必须经过工程内实际存在的工位');
+      const first = devices.get(c.stops[0])!,
+        last = devices.get(c.stops.at(-1)!)!;
+      const via = c.stops.slice(1, -1).map((id) => devices.get(id)!);
+      if (c.kind === 'pallet') {
+        if (first.kind !== 'sink' || last.kind !== 'source') throw Error('空盘回路应从出口通往供给站');
+        if (via.some((d) => !['conveyor', 'agv', 'robot', 'stacker', 'warehouse'].includes(d.kind)))
+          throw Error('空盘须沿输送或搬运设备回到供给站');
+      } else if (c.kind === 'rework') {
+        if (
+          first.kind !== 'inspection' ||
+          first !== last ||
+          via.some((d) => d.kind === 'inspection') ||
+          !via.some((d) => d.id === c.station && ['cnc', 'assembly', 'injection'].includes(d.kind)) ||
+          !Number.isInteger(c.limit) ||
+          !bounded(c.limit, 1, 8) ||
+          !bounded(c.recoverable, 0, 1)
+        )
+          throw Error('返修路段须经过加工工位，最后返回原质检站；检查返修次数和可修比例');
+      } else throw Error('未知的回路类型');
+      const key = JSON.stringify([c.kind, first.id, last.id]);
+      if (unique.has(key)) throw Error('回路起终点重复');
+      unique.add(key);
+    }
   }
   return p;
 }

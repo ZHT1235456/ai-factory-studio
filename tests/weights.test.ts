@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { predict, cem, rollout, type Weights } from '../simulation-core/model';
 import type { Action } from '../simulation-core/engine';
-for (const run of ['cpu-609', 'gpu-609', 'physical-v2-cpu', 'topology-v3-cpu'])
+for (const run of ['cpu-609', 'gpu-609', 'physical-v2-cpu', 'topology-v3-cpu', 'circulation-v4-cpu'])
   test(run + ' exported weights match PyTorch and plan bounded actions', () => {
     const root = 'experiments/' + run + '/';
     const w = JSON.parse(readFileSync(root + 'weights.json', 'utf8')) as Weights;

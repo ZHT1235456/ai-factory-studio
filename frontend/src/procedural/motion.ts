@@ -69,9 +69,11 @@ export function workpieceLayer() {
   );
   const mat = new T.MeshStandardMaterial({ color: '#d6d6bb', roughness: 0.29, metalness: 0.72 });
   const meshes = new Map<number, T.Mesh>();
-  function update(parts: Map<number, VisiblePart>) {
+  const trayGeo = new T.CylinderGeometry(r, r * 0.94, 0.012, 8);
+  const trayMat = new T.MeshStandardMaterial({ color: '#eab34f', metalness: 0.5, roughness: 0.34 });
+  function update(parts: Map<number, VisiblePart>, trays?: Map<number, VisiblePart>) {
     for (const [id, m] of meshes)
-      if (!parts.has(id)) {
+      if (id < 0 ? !trays?.has(-id) : !parts.has(id)) {
         group.remove(m);
         meshes.delete(id);
       }
@@ -88,6 +90,20 @@ export function workpieceLayer() {
       m.userData.owner = owner;
       m.position.set(...point);
     }
+    if (trays)
+      for (const { id, owner, point } of trays.values()) {
+        let mesh = meshes.get(-id);
+        if (!mesh) {
+          mesh = new T.Mesh(trayGeo, trayMat);
+          mesh.name = '周转托盘 P' + id;
+          mesh.userData.tray = id;
+          mesh.castShadow = true;
+          meshes.set(-id, mesh);
+          group.add(mesh);
+        }
+        mesh.userData.owner = owner;
+        mesh.position.set(...point);
+      }
   }
   return {
     group,
@@ -95,6 +111,8 @@ export function workpieceLayer() {
     dispose() {
       geo.dispose();
       mat.dispose();
+      trayGeo.dispose();
+      trayMat.dispose();
       group.clear();
       meshes.clear();
     },

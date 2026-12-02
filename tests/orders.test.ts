@@ -19,6 +19,10 @@ test('scheduling honors release dates and priority without exceeding order quant
     f.step();
     f.check();
   }
-  assert.deepEqual(f.state.issued, { 'order-urgent': 2, 'order-standard': 2, 'order-later': 1 });
-  assert.equal(f.state.good + f.state.scrap, 5);
+  assert.deepEqual(f.state.delivered, { 'order-urgent': 2, 'order-standard': 2, 'order-later': 1 });
+  for (const o of p.orders) {
+    const key = 'order-' + o.id;
+    assert.equal(f.state.issued![key], o.quantity + (f.state.rejected?.[key] ?? 0));
+  }
+  assert.equal(f.state.good, 5);
 });

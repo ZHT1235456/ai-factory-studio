@@ -1,19 +1,20 @@
 import { createWriteStream, readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { trajectory, layoutTrajectory } from './data';
+import { trajectory, layoutTrajectory, loopTrajectory } from './data';
 import { layoutContext, contextFields, contextSchema } from './layoutContext';
 import { auditFamilies } from './layoutFamilies';
-import { demo, randomProject, parseProject } from './project';
+import { demo, randomProject, parseProject, usesCirculation } from './project';
 import { Factory } from './engine';
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  if (cmd === 'generate' || cmd === 'generate-v2' || cmd === 'audit-layouts') {
+  if (cmd === 'generate' || cmd === 'generate-v2' || cmd === 'audit-layouts' || cmd === 'generate-loops') {
     const [out, count = '120', steps = '64', seed = '609'] = args;
     if (!out) throw Error('缺少数据文件路径');
     const file = createWriteStream(out, { flags: 'wx' });
     let rows = 0;
-    const generator = cmd === 'generate-v2' ? trajectory : layoutTrajectory;
+    const generator =
+      cmd === 'generate-loops' ? loopTrajectory : cmd === 'generate-v2' ? trajectory : layoutTrajectory;
     for (let i = 0; i < Number(count); i++)
       for (const row of generator(
         Number(seed) + i * 7919,
@@ -41,10 +42,17 @@ async function main() {
             f = new Factory(
               m.project ? parseProject(JSON.stringify(m.project)) : randomProject(m.seed ?? 609),
             );
-            result = f.observe();
+            result = usesCirculation(f.p) ? f.loopObservation() : f.observe();
             break;
-          case 'step':
-            result = f.step(m.action, m.ticks ?? 12);
+          case 'step': {
+            const transition = f.step(m.action, m.ticks ?? 12);
+            result = usesCirculation(f.p)
+              ? { ...transition, observation: f.loopObservation(transition.observation) }
+              : transition;
+            break;
+          }
+          case 'loop_observation':
+            result = f.loopObservation();
             break;
           case 'get_state':
             result = f.get_state();

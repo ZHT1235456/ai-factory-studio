@@ -1,9 +1,19 @@
-import { copy, productive, rng, type Device, type Project, type Point } from './project';
+import {
+  copy,
+  productive,
+  rng,
+  transportLinks,
+  type Circuit,
+  type Device,
+  type Project,
+  type Point,
+} from './project';
 import { atDistance, length, carrierBox } from './route';
 import { compileLayout, edgeKey, type Layout } from './layout';
 import { keyOfPlan, type ArmPlan } from './armMotion';
 import { clamp01, distance, overlap, partRadius, support, type XYZ } from './geometry';
 import { carrierPosition, loadEnd, unloadStart } from './carrier';
+import type { DispatchState } from './dispatch';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
 export type Mode = 'idle' | 'busy' | 'blocked' | 'fault' | 'charging';
 export const statusName: Record<Mode, string> = {
@@ -20,6 +30,10 @@ export interface Part {
   belt?: number;
   entered: number;
   order?: string;
+  tray?: number;
+  nextStops?: string[];
+  reworkStation?: string;
+  reworkPasses?: number;
 }
 export interface Unit {
   mode: Mode;
@@ -36,6 +50,8 @@ export interface Unit {
   job?: { from: string; to: string; partId: number; elapsed: number };
   exit?: XYZ;
   inspected?: number;
+  nextInspection?: 'rework' | 'scrap';
+  stopped?: boolean;
   returnLeft?: number;
   returnTotal?: number;
   charge: number;
@@ -59,6 +75,12 @@ export interface Snapshot {
   waiting: number;
   nextRelease: Record<string, number>;
   issued?: Record<string, number>;
+  rejected?: Record<string, number>;
+  delivered?: Record<string, number>;
+  trayPools?: Record<string, number[]>;
+  reworks?: number;
+  deliveredAt?: number;
+  dispatch?: DispatchState;
   units: Record<string, Unit>;
   events: Event[];
   lastGood: number;
@@ -92,6 +114,7 @@ export const fields = [
   'agvZ',
   'meanQueueAge',
 ] as const;
+export const loopFields = [...fields, 'freePallets', 'returnPallets', 'reworkWip', 'outstanding'] as const;
 export const reward = (o: number[]) => o[8] - 2.4 * o[9] - 0.028 * o[0] - 0.25 * o[10];
 export class Factory {
   readonly p: Project;
@@ -99,6 +122,10 @@ export class Factory {
   readonly outputs = new Map<string, Device[]>();
   readonly layout: Layout;
   private readonly byId = new Map<string, Device>();
+  private readonly normalEdges: Set<string>;
+  private readonly trayHome = new Map<number, string>();
+  private readonly returnRoutes = new Map<string, string[]>();
+  private readonly reworkRoutes = new Map<string, Extract<Circuit, { kind: 'rework' }>>();
   private readonly beltLengths = new Map<string, number>();
   private readonly arms: Device[];
   private readonly carriers: Device[];
@@ -111,6 +138,12 @@ export class Factory {
     this.layout = layout ?? compileLayout(this.p);
     this.arms = this.nodes.filter((d) => d.kind === 'robot');
     this.carriers = this.nodes.filter((d) => d.kind === 'agv');
+    this.normalEdges = new Set(this.p.links.map(([a, b]) => edgeKey(a, b)));
+    const links = transportLinks(this.p);
+    for (const c of this.p.circuits ?? []) {
+      if (c.kind === 'pallet') this.returnRoutes.set(edgeKey(c.stops[0], c.stops.at(-1)!), c.stops.slice(1));
+      else this.reworkRoutes.set(c.stops[0], c);
+    }
     const units: Record<string, Unit> = {};
     for (const d of this.nodes) {
       units[d.id] = {
@@ -130,7 +163,7 @@ export class Factory {
       };
       this.outputs.set(
         d.id,
-        this.p.links
+        links
           .filter((l) => l[0] === d.id)
           .map((l) => this.nodes.find((o) => o.id === l[1]))
           .filter((x): x is Device => !!x),
@@ -165,7 +198,16 @@ export class Factory {
       lastScrap: 0,
       lastEnergy: 0,
       action: [...defaultAction],
+      ...(this.p.autoDispatch ? { dispatch: { enabled: true } } : {}),
     };
+    for (const d of this.nodes.filter((d) => d.palletCount).sort((a, b) => a.id.localeCompare(b.id))) {
+      const pools = (this.state.trayPools ??= {});
+      pools[d.id] = Array.from({ length: d.palletCount! }, () => {
+        const id = this.trayHome.size + 1;
+        this.trayHome.set(id, d.id);
+        return id;
+      });
+    }
     if (snapshot) this.set_state(snapshot);
     else this.log('SYSTEM', 'system', '生产线就绪');
   }
@@ -186,11 +228,50 @@ export class Factory {
     const prior = this.state;
     this.state = copy(s);
     try {
+      this.restoreOrderCounts();
       this.check();
     } catch (e) {
       this.state = prior;
       throw e;
     }
+  }
+  private restoreOrderCounts() {
+    const s = this.state,
+      orders = this.p.orders;
+    if (!orders?.length || s.delivered || s.rejected || !(s.good + s.scrap)) return;
+    // Earlier snapshots kept the issue ledger and the last 120 events, but no completion ledger.
+    const completed: Record<string, number> = { ...s.issued };
+    for (const u of Object.values(s.units))
+      for (const part of u.active ? [...u.queue, u.active] : u.queue)
+        if (part.id > 0 && part.order) completed['order-' + part.order]--;
+    const accepted: Record<string, number> = {},
+      rejected: Record<string, number> = {};
+    const issuedTo = new Map<number, string>();
+    for (const e of s.events) {
+      const issue = /^投料 #(\d+) · (.+)$/.exec(e.message);
+      if (issue) issuedTo.set(Number(issue[1]), 'order-' + issue[2]);
+      const good = /^成品入账 #\d+ · (.+)$/.exec(e.message);
+      const bad = /^质检剔除 #(\d+)$/.exec(e.message);
+      const key = good ? 'order-' + good[1] : bad ? issuedTo.get(Number(bad[1])) : undefined;
+      if (key) {
+        const tally = good ? accepted : rejected;
+        tally[key] = (tally[key] ?? 0) + 1;
+        completed[key]--;
+      }
+    }
+    let remainingGood = s.good - Object.values(accepted).reduce((n, v) => n + v, 0);
+    const unknown = Object.entries(completed).filter(([, v]) => v > 0);
+    const remaining = unknown.reduce((n, [, v]) => n + v, 0);
+    if (remainingGood > 0 && remainingGood < remaining && unknown.length > 1)
+      throw Error('旧快照缺少逐单质检记录，请从原工程重新运行以恢复工单账目');
+    for (const [key, n] of unknown) {
+      const good = Math.min(n, remainingGood);
+      accepted[key] = (accepted[key] ?? 0) + good;
+      rejected[key] = (rejected[key] ?? 0) + n - good;
+      remainingGood -= good;
+    }
+    s.delivered = accepted;
+    s.rejected = rejected;
   }
   private uniform() {
     this.state.rng = rng(this.state.rng);
@@ -200,6 +281,20 @@ export class Factory {
     const e = this.state.events;
     e.push({ t: this.state.t, id, type, message });
     if (e.length > 120) e.shift();
+  }
+  setStopped(id: string, stopped: boolean) {
+    const u = this.state.units[id];
+    if (!u || !!u.stopped === stopped) return;
+    u.stopped = stopped;
+    u.mode = stopped || u.repair ? 'fault' : u.active || u.job || u.returnLeft ? 'busy' : 'idle';
+    this.log(id, 'system', stopped ? '人工停机，等待恢复' : '已解除人工停机');
+  }
+  inspectNext(id: string, outcome: 'scrap' | 'rework') {
+    if (outcome !== 'scrap' && outcome !== 'rework') throw Error('未知的质检处置');
+    if (this.byId.get(id)?.kind !== 'inspection') throw Error('请选择质检站');
+    if (outcome === 'rework' && !this.reworkRoutes.has(id)) throw Error('请先配置返修回路');
+    this.state.units[id].nextInspection = outcome;
+    this.log(id, 'system', outcome === 'scrap' ? '下一次质检指定报废' : '下一次质检指定可返修缺陷');
   }
   fault(id: string) {
     const u = this.state.units[id],
@@ -214,7 +309,7 @@ export class Factory {
     const u = this.state.units[id];
     if (u?.repair) {
       u.repair = 0;
-      u.mode = u.job || u.active ? 'busy' : 'idle';
+      u.mode = u.stopped ? 'fault' : u.job || u.active ? 'busy' : 'idle';
       this.log(id, 'system', '维修完成');
     }
   }
@@ -222,15 +317,29 @@ export class Factory {
     const s = this.state;
     if (
       s.t < (s.nextRelease[d.id] ?? 0) ||
-      s.created >= this.p.order ||
+      s.created - s.scrap >= this.p.order ||
       u.queue.length + Number(!!u.active) >= d.capacity
+    )
+      return;
+    const pool = s.trayPools?.[d.id];
+    if (pool && !pool.length) return;
+    if (
+      pool &&
+      this.nodes.some((station) => {
+        const other = s.units[station.id];
+        return other.active?.reworkStation && other.active.nextStops?.[0] === d.id && !other.remaining;
+      })
     )
       return;
     let order: string | undefined;
     if (this.p.orders?.length) {
       const issued = (s.issued ??= {});
       const job = this.p.orders
-        .filter((o) => o.release <= s.t && (issued['order-' + o.id] ?? 0) < o.quantity)
+        .filter(
+          (o) =>
+            o.release <= s.t &&
+            (issued['order-' + o.id] ?? 0) - (s.rejected?.['order-' + o.id] ?? 0) < o.quantity,
+        )
         .sort(
           (a, b) => b.priority - a.priority || a.due - b.due || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
         )[0];
@@ -239,7 +348,14 @@ export class Factory {
       const key = 'order-' + job.id;
       issued[key] = (issued[key] ?? 0) + 1;
     }
-    u.queue.push({ id: ++s.created, born: s.t, entered: s.t, ...(order ? { order } : {}) });
+    const tray = pool?.pop();
+    u.queue.push({
+      id: ++s.created,
+      born: s.t,
+      entered: s.t,
+      ...(order ? { order } : {}),
+      ...(tray ? { tray } : {}),
+    });
     s.nextRelease[d.id] = s.t + Math.max(1, Math.round(d.cycle * (1.6 - 1.1 * s.action[0])));
     this.log(d.id, 'process', '投料 #' + s.created + (order ? ' · ' + order : ''));
   }
@@ -255,16 +371,21 @@ export class Factory {
       return j && (j.from === id || j.to === id);
     });
   }
-  private canAccept(d: Device) {
+  private permits(part: Part, from: string, to: string, offset = 0) {
+    return part.nextStops ? part.nextStops[offset] === to : this.normalEdges.has(edgeKey(from, to));
+  }
+  private canAccept(d: Device, part: Part, afterArrival = 1) {
     const u = this.state.units[d.id];
     if (
       u.repair ||
+      u.stopped ||
       u.returnLeft ||
       u.mode === 'charging' ||
       this.reserved(d.id) ||
       this.layout.obstructed.includes(d.id)
     )
       return false;
+    if (d.kind === 'source' && part.id < 0) return this.trayHome.get(part.tray!) === d.id;
     if (
       d.kind === 'agv' &&
       (u.charge < 16 ||
@@ -272,7 +393,9 @@ export class Factory {
           .get(d.id)!
           .some(
             (o) =>
-              this.layout.edges[edgeKey(d.id, o.id)] || this.armPlans.get(o.id)?.some((p) => p.from === d.id),
+              this.permits(part, d.id, o.id, afterArrival) &&
+              (this.layout.edges[edgeKey(d.id, o.id)] ||
+                this.armPlans.get(o.id)?.some((p) => p.from === d.id)),
           ))
     )
       return false;
@@ -285,7 +408,18 @@ export class Factory {
   private spacing(d: Device) {
     return Math.min(1, (2 * partRadius + 0.12) / this.beltLengths.get(d.id)!);
   }
+  private arrive(p: Part, id: string) {
+    if (!p.nextStops) return;
+    if (p.nextStops.shift() !== id) throw Error('工件偏离指定回路 ' + id);
+    if (!p.nextStops.length) delete p.nextStops;
+  }
   private enqueue(d: Device, p: Part, entry: XYZ) {
+    this.arrive(p, d.id);
+    if (d.kind === 'source' && p.id < 0) {
+      this.state.trayPools![d.id].push(p.tray!);
+      this.log(d.id, 'process', '空托盘 P' + p.tray + ' 已到上料位');
+      return;
+    }
     p.entered = this.state.t;
     p.entry = entry;
     if (d.kind === 'conveyor') p.belt = 0;
@@ -313,18 +447,21 @@ export class Factory {
   private advanceArms() {
     for (const d of this.arms) {
       const u = this.state.units[d.id];
-      if (u.repair || this.layout.obstructed.includes(d.id)) continue;
+      if (u.repair || u.stopped || this.layout.obstructed.includes(d.id)) continue;
       if (!u.job) {
         const plans = this.armPlans.get(d.id)!;
         const possible = plans.filter((plan) => {
           const src = this.state.units[plan.from];
           return (
             src.active &&
+            this.permits(src.active, plan.from, d.id) &&
+            this.permits(src.active, d.id, plan.to, 1) &&
             src.remaining === 0 &&
             (!src.exit || distance(src.exit, plan.pick) < 0.001) &&
             !src.repair &&
+            !src.stopped &&
             !this.reserved(plan.from) &&
-            this.canAccept(this.byId.get(plan.to)!)
+            this.canAccept(this.byId.get(plan.to)!, src.active, 2)
           );
         });
         possible.sort(
@@ -360,7 +497,10 @@ export class Factory {
         plan = this.layout.plans[keyOfPlan(d.id, j.from, j.to)],
         src = this.state.units[j.from],
         dst = this.state.units[j.to];
-      if ((j.elapsed < plan.gripAt && src.repair) || (j.elapsed < plan.releaseAt && dst.repair)) {
+      if (
+        (j.elapsed < plan.gripAt && (src.repair || src.stopped)) ||
+        (j.elapsed < plan.releaseAt && (dst.repair || dst.stopped))
+      ) {
         this.hold(d, u, '交接工位故障，保持当前关节和工件位置');
         continue;
       }
@@ -373,6 +513,7 @@ export class Factory {
       if (j.elapsed === plan.gripAt) {
         if (src.active?.id !== j.partId) throw Error('抓取工件与预约不一致 ' + d.id);
         u.active = src.active;
+        this.arrive(u.active, d.id);
         this.finish(this.byId.get(j.from)!, src);
       }
       if (j.elapsed === plan.releaseAt) {
@@ -440,6 +581,7 @@ export class Factory {
     }
     if (!u.active && u.queue.length) {
       u.active = u.queue.shift()!;
+      delete u.inspected;
       s.waiting += s.t - u.active.entered;
       const factor = ['cnc', 'injection'].includes(d.kind)
         ? 1.55 - 0.88 * s.action[1]
@@ -447,7 +589,14 @@ export class Factory {
           ? 1.45 - 0.85 * s.action[2]
           : 1;
       const travel = d.kind === 'agv' ? length(route) / 1.35 / (unloadStart - loadEnd) : 0;
-      const base = (d.kind === 'source' ? 2 : d.cycle) * factor * (0.94 + 0.12 * this.uniform());
+      const passThrough =
+        u.active.reworkStation &&
+        ['cnc', 'assembly', 'injection'].includes(d.kind) &&
+        u.active.reworkStation !== d.id;
+      const base =
+        (d.kind === 'source' || passThrough ? 2 : d.cycle) * factor * (0.94 + 0.12 * this.uniform());
+      if (u.active.reworkStation === d.id)
+        this.log(d.id, 'process', '精修工件 #' + u.active.id + ' · 第 ' + u.active.reworkPasses + ' 次');
       const minimum =
         d.kind === 'cnc'
           ? Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25))
@@ -459,7 +608,9 @@ export class Factory {
       u.mode = 'busy';
       delete u.reason;
       if (d.kind === 'agv') {
-        const out = this.outputs.get(d.id)!.find((o) => this.layout.edges[edgeKey(d.id, o.id)]);
+        const out = this.outputs
+          .get(d.id)!
+          .find((o) => this.permits(u.active!, d.id, o.id) && this.layout.edges[edgeKey(d.id, o.id)]);
         u.exit = out ? this.layout.edges[edgeKey(d.id, out.id)].exit : support(d, 0.5, route.at(-1));
       }
       if (this.uniform() < d.failure) this.fault(d.id);
@@ -505,37 +656,93 @@ export class Factory {
     const i = this.layout.issues.find((i) => i.devices.includes(id));
     return i ? i.devices.join(' → ') + ' · ' + i.message : undefined;
   }
+  private book(d: Device, u: Unit, disposition: 'good' | 'scrap') {
+    const s = this.state,
+      part = u.active!;
+    s[disposition]++;
+    if (part.order) {
+      const counts = disposition === 'good' ? (s.delivered ??= {}) : (s.rejected ??= {});
+      const key = 'order-' + part.order;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    this.log(
+      d.id,
+      disposition === 'good' ? 'process' : 'warning',
+      (disposition === 'good' ? '成品入账 #' : '质检报废 #') +
+        part.id +
+        (part.order ? ' · ' + part.order : ''),
+    );
+    if (s.good === this.p.order && s.deliveredAt === undefined) s.deliveredAt = s.t;
+    if (!part.tray) {
+      this.finish(d, u);
+      return;
+    }
+    u.active = { id: -part.tray, tray: part.tray, born: s.t, entered: s.t };
+  }
   private transfer(d: Device, u: Unit) {
     if (
       !u.active ||
       u.remaining > 0 ||
       u.repair ||
+      u.stopped ||
       this.reserved(d.id) ||
       this.layout.obstructed.includes(d.id)
     )
       return;
-    const s = this.state,
-      part = u.active;
-    if (d.kind === 'inspection' && u.inspected !== part.id) {
+    const s = this.state;
+    let part = u.active;
+    if (d.kind === 'inspection' && part.id > 0 && u.inspected !== part.id) {
       u.inspected = part.id;
-      if (this.uniform() > d.quality) {
-        s.scrap++;
-        this.log(d.id, 'warning', '质检剔除 #' + part.id);
-        this.finish(d, u);
-        return;
+      const forced = u.nextInspection;
+      delete u.nextInspection;
+      const failed = this.uniform() > d.quality || !!forced;
+      if (part.reworkStation) {
+        this.log(d.id, 'process', '返修复检 #' + part.id + ' · ' + (failed ? '未通过' : '通过'));
+        delete part.reworkStation;
+      }
+      if (failed) {
+        const c = this.reworkRoutes.get(d.id);
+        if (
+          c &&
+          (part.reworkPasses ?? 0) < c.limit &&
+          forced !== 'scrap' &&
+          (forced === 'rework' || this.uniform() < c.recoverable)
+        ) {
+          part.nextStops = c.stops.slice(1);
+          part.reworkStation = c.station;
+          part.reworkPasses = (part.reworkPasses ?? 0) + 1;
+          s.reworks = (s.reworks ?? 0) + 1;
+          this.log(d.id, 'warning', '工件 #' + part.id + ' 待返修 → ' + c.station);
+        } else {
+          this.book(d, u, 'scrap');
+          if (!u.active) return;
+          part = u.active;
+        }
       }
     }
-    if (d.kind === 'sink') {
-      s.good++;
-      this.log(d.id, 'process', '成品入账 #' + part.id + (part.order ? ' · ' + part.order : ''));
-      this.finish(d, u);
-      return;
+    if (d.kind === 'sink' && !part.reworkStation) {
+      if (part.id > 0) {
+        this.book(d, u, 'good');
+        if (!u.active) return;
+        part = u.active;
+      }
+      if (!part.nextStops) {
+        const home = this.trayHome.get(part.tray!)!;
+        const path = this.returnRoutes.get(edgeKey(d.id, home));
+        if (!path) {
+          this.hold(d, u, '托盘 P' + part.tray + ' 缺少到 ' + home + ' 的回程');
+          return;
+        }
+        part.nextStops = [...path];
+      }
     }
-    const outputs = this.outputs.get(d.id)!;
+    const outputs = this.outputs.get(d.id)!.filter((o) => this.permits(part, d.id, o.id));
     const choices = outputs.filter((o) => {
       const edge = this.layout.edges[edgeKey(d.id, o.id)];
       return (
-        edge && this.canAccept(o) && (d.kind !== 'agv' || !u.exit || distance(u.exit, edge.exit) < 0.001)
+        edge &&
+        this.canAccept(o, part) &&
+        (d.kind !== 'agv' || !u.exit || distance(u.exit, edge.exit) < 0.001)
       );
     });
     if (!choices.length) {
@@ -567,6 +774,11 @@ export class Factory {
     this.roadThisTick = [];
     for (const d of this.nodes) {
       const u = s.units[d.id];
+      if (u.stopped) {
+        u.mode = 'fault';
+        u.down++;
+        continue;
+      }
       if (u.repair > 0) {
         u.down++;
         u.repair--;
@@ -580,10 +792,31 @@ export class Factory {
       if (d.kind === 'source' && !u.active && !u.queue.length && !this.layout.obstructed.includes(d.id))
         this.release(d, u);
       this.process(d, u);
+      if (
+        d.kind === 'source' &&
+        !u.active &&
+        !u.queue.length &&
+        !this.state.trayPools?.[d.id]?.length &&
+        d.palletCount &&
+        s.created - s.scrap < this.p.order &&
+        !this.layout.obstructed.includes(d.id)
+      ) {
+        u.mode = 'blocked';
+        u.reason = '等待回程托盘';
+      }
     }
     for (const d of this.nodes) if (d.kind !== 'robot') this.transfer(d, s.units[d.id]);
     this.advanceArms();
     return s;
+  }
+  settled() {
+    return (
+      this.state.good >= this.p.order &&
+      (!this.trayHome.size ||
+        (Object.values(this.state.trayPools ?? {}).reduce((n, pool) => n + pool.length, 0) ===
+          this.trayHome.size &&
+          !this.carriers.some((d) => this.state.units[d.id].returnLeft)))
+    );
   }
   step(action: Action = this.state.action, n = WINDOW) {
     const s = this.state,
@@ -596,7 +829,7 @@ export class Factory {
     return {
       observation,
       reward: reward(observation),
-      terminated: s.good + s.scrap >= this.p.order,
+      terminated: this.settled(),
       truncated: false,
     };
   }
@@ -617,7 +850,7 @@ export class Factory {
       s.lastEnergy,
       s.lastScrap,
       us.filter((u) => u.mode === 'blocked').length,
-      us.filter((u) => u.repair > 0).length,
+      us.filter((u) => u.repair > 0 || u.stopped).length,
       us.reduce((v, u) => v + (u.active ? 1 - u.remaining / u.duration : 0), 0) / Math.max(1, us.length),
       a ? s.units[a.id].charge / 100 : 0,
       this.nodes.find((d) => d.kind === 'source')?.cycle ?? 0,
@@ -626,8 +859,21 @@ export class Factory {
       us.reduce((v, u) => v + u.busy, 0) / Math.max(1, s.t * us.length),
       a ? s.units[a.id].position[0] : 0,
       a ? s.units[a.id].position[1] : 0,
-      us.reduce((v, u) => v + u.queue.reduce((m, b) => m + s.t - b.entered, 0), 0) / Math.max(1, wip),
+      us.reduce((v, u) => v + u.queue.reduce((m, b) => m + (b.id > 0 ? s.t - b.entered : 0), 0), 0) /
+        Math.max(1, wip),
     ];
+  }
+  loopObservation(base = this.observe()) {
+    let returning = 0,
+      rework = 0;
+    for (const u of Object.values(this.state.units)) {
+      for (const part of u.active ? [...u.queue, u.active] : u.queue) {
+        if (part.id < 0) returning++;
+        if (part.reworkStation) rework++;
+      }
+    }
+    const free = Object.values(this.state.trayPools ?? {}).reduce((n, pool) => n + pool.length, 0);
+    return [...base, free, returning, rework, this.p.order - this.state.good];
   }
   metrics() {
     const s = this.state,
@@ -678,9 +924,43 @@ export class Factory {
         throw Error('设备状态或缓冲区越界 ' + d.id);
       parts.push(...items);
     }
+    const products = parts.filter((item) => item.id > 0);
+    const trays = new Set<number>();
+    const addTray = (id: number, home?: string) => {
+      if (!this.trayHome.has(id) || (home && this.trayHome.get(id) !== home) || trays.has(id))
+        throw Error('周转托盘归属或编号不符 P' + id);
+      trays.add(id);
+    };
+    for (const [home, pool] of Object.entries(s.trayPools ?? {})) for (const id of pool) addTray(id, home);
+    for (const item of parts) {
+      if (item.tray) addTray(item.tray);
+      if (item.id <= 0 && item.id !== -(item.tray ?? 0)) throw Error('空托盘编号错误');
+    }
+    if (trays.size !== this.trayHome.size) throw Error('周转托盘守恒失败');
+    if (this.p.orders?.length) {
+      const live = new Map<string, number>();
+      for (const part of products) if (part.order) live.set(part.order, (live.get(part.order) ?? 0) + 1);
+      let accountedGood = 0,
+        accountedScrap = 0,
+        accountedIssued = 0;
+      for (const o of this.p.orders) {
+        const key = 'order-' + o.id,
+          issued = s.issued?.[key] ?? 0,
+          good = s.delivered?.[key] ?? 0,
+          scrap = s.rejected?.[key] ?? 0;
+        if (issued - scrap > o.quantity || issued !== good + scrap + (live.get(o.id) ?? 0))
+          throw Error('工单收发数量不符 ' + o.id);
+        accountedGood += good;
+        accountedScrap += scrap;
+        accountedIssued += issued;
+      }
+      if (accountedGood !== s.good || accountedScrap !== s.scrap || accountedIssued !== s.created)
+        throw Error('工单明细与总账不符');
+    }
     if (
       new Set(parts.map((x) => x.id)).size !== parts.length ||
-      s.created !== s.good + s.scrap + parts.length
+      s.good > this.p.order ||
+      s.created !== s.good + s.scrap + products.length
     )
       throw Error('物料守恒失败');
   }

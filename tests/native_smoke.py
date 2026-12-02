@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs/verification"
+OUT = ROOT / "docs/verification/v0.4.0"
 
 
 def check_image(path):
@@ -103,7 +103,7 @@ def verify(exe, online):
                 page.locator(".side .forecast-metrics summary").click()
                 assert (
                     table.is_visible()
-                    and table.locator("tbody tr:has(td)").count() == 22
+                    and table.locator("tbody tr:has(td)").count() == 26
                 )
                 checks["native_forecast_details"] = True
                 page.locator(".side .forecast-metrics summary").click()
@@ -145,8 +145,8 @@ def verify(exe, online):
                 page.get_by_role("button", name="暂停仿真", exact=True).click()
                 checks["offline_playback"] = True
                 page.get_by_role("button", name="世界模型", exact=True).click()
-                page.get_by_text("未见布局 · 单步 RMSE", exact=True).wait_for()
-                page.get_by_text("topology-v3-cpu", exact=False).first.wait_for()
+                page.get_by_text("留出轨迹 · 单步 RMSE", exact=True).wait_for()
+                page.get_by_text("circulation-v4-cpu", exact=False).first.wait_for()
                 page.get_by_role("button", name="运行未来推演", exact=True).click()
                 page.get_by_text("候选策略", exact=True).wait_for()
                 checks["offline_checkpoint_inference"] = True
@@ -157,6 +157,7 @@ def verify(exe, online):
                     page.get_by_text("dell", exact=True).wait_for(timeout=30000)
                     page.get_by_text("GPU 3", exact=True).wait_for()
                     checks["authenticated_ssh_gpu_status"] = True
+                    page.get_by_role("button",name="加载 topology-v3-cpu",exact=True).click()
                     page.get_by_role("button", name="关闭对话框", exact=True).click()
                     page.get_by_role("checkbox", name="同时运行服务器检查点").check()
                     page.get_by_role("button", name="运行未来推演", exact=True).click()

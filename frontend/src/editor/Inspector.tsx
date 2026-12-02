@@ -98,6 +98,15 @@ export function Inspector() {
           </div>
         ))}
         {u?.reason && <p className="note">{u.reason}</p>}
+        {u?.active?.tray && (
+          <div className="data-row">
+            <span>托盘 P{u.active.tray}</span>
+            <code>
+              {u.active.id < 0 ? '空盘回送' : '工件 #' + u.active.id}
+              {u.active.reworkStation ? ' · 返修' : ''}
+            </code>
+          </div>
+        )}
         {plan && u?.job && (
           <div className="motion-readout">
             <small>
@@ -122,7 +131,43 @@ export function Inspector() {
                 {n('capacity', '缓冲容量', 1, 100, 1, '件')}
                 {n('kw', '额定功率', 0, 2000, 0.1, 'kW')}
                 {n('quality', '合格概率', 0, 1, 0.001)}
+                {d.kind === 'source' && (
+                  <Num
+                    label="周转托盘（0 为散件）"
+                    value={d.palletCount ?? 0}
+                    step={1}
+                    min={0}
+                    max={64}
+                    onChange={(palletCount) => put({ palletCount })}
+                  />
+                )}
               </div>
+              {u && (
+                <Button
+                  label={u.stopped ? '恢复设备' : '人工停机'}
+                  onClick={() => send('stopStation', { id: d.id, stopped: !u.stopped })}
+                >
+                  {u.stopped ? '恢复设备' : '人工停机'}
+                </Button>
+              )}
+              {d.kind === 'inspection' && (
+                <div className="dialog-actions">
+                  <Button
+                    label="下件指定报废"
+                    onClick={() => send('inspectNext', { id: d.id, outcome: 'scrap' })}
+                  >
+                    下件报废
+                  </Button>
+                  <Button
+                    label="下件指定返修"
+                    disabled={!p.circuits?.some((c) => c.kind === 'rework' && c.stops[0] === d.id)}
+                    onClick={() => send('inspectNext', { id: d.id, outcome: 'rework' })}
+                  >
+                    下件返修
+                  </Button>
+                </div>
+              )}
+              {u?.nextInspection && <small>下次质检：{u.nextInspection === 'scrap' ? '报废' : '返修'}</small>}
               <div className="data-row">
                 <span>当前队列</span>
                 <code>

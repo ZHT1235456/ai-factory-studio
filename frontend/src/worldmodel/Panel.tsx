@@ -66,7 +66,9 @@ export function ModelPanel() {
         </div>
         <div className="data-row">
           <span>
-            {lab.report.split_protocol === 'held-out-family' ? '未见布局 · 单步 RMSE' : '测试 RMSE'}
+            {lab.report.split_protocol === 'held-out-family'
+              ? '未见布局 · 单步 RMSE'
+              : '留出轨迹 · 单步 RMSE'}
           </span>
           <b>{lab.report.metrics.jepa.rmse.toFixed(3)}</b>
         </div>

@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { Tree } from './editor/Tree';
 import { Inspector } from './editor/Inspector';
+import { DispatchStrip } from './editor/Circulation';
 import { Viewport } from './renderer/Viewport';
 import { Timeline } from './visualization/Timeline';
 import { ModelPanel } from './worldmodel/Panel';
@@ -109,7 +110,7 @@ export default function App() {
     [loaded, ready] = useState(false),
     [viewMenu, view] = useState(false);
   useEffect(() => {
-    initModel();
+    const stopModelSync = initModel();
     set({ modelReady: true });
     recover(true).finally(() => ready(true));
     const un = installWindow();
@@ -168,6 +169,7 @@ export default function App() {
     window.addEventListener('keydown', handler);
     return () => {
       un();
+      stopModelSync();
       window.removeEventListener('keydown', handler);
     };
   }, []);
@@ -259,6 +261,7 @@ export default function App() {
                 比较策略 ↗
               </button>
             </section>
+            <DispatchStrip />
             <ForecastMetrics rows={s.outlook} devices={s.p.devices} />
           </>
         )}

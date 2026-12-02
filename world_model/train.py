@@ -18,18 +18,18 @@ LATENT = 40
 
 
 class Model(nn.Module):
-    def __init__(self, direct=False, context_dim=0, blind=False):
+    def __init__(self, direct=False, context_dim=0, blind=False, features=DIM):
         super().__init__()
         self.direct = direct
         self.blind = blind
         latent = 64 if context_dim else LATENT
-        self.encoder = nn.Linear(2 * DIM + context_dim, latent)
+        self.encoder = nn.Linear(2 * features + context_dim, latent)
         if context_dim:
             with torch.no_grad():
-                self.encoder.weight[:, 2 * DIM :].zero_()
+                self.encoder.weight[:, 2 * features :].zero_()
         self.action = nn.Linear(3, 12)
         self.transition = nn.Linear(latent + 12, latent)
-        self.head = nn.Linear(latent, DIM)
+        self.head = nn.Linear(latent, features)
         self.target = copy.deepcopy(self.encoder).requires_grad_(False)
 
     def inputs(self, h, x, c):
@@ -78,10 +78,12 @@ def load_rows(filename):
                     r.get("split_protocol"),
                 )
             )
-            if r.get("dataset_version", 1) == 3:
+            if r.get("dataset_version", 1) in (3, 4):
                 if (
                     r["context_schema"] != "directed-line-v1"
                     or len(r["layout_context"]) != 186
+                    or len(r["observation"])
+                    != (26 if r["dataset_version"] == 4 else 22)
                 ):
                     raise ValueError("Unknown layout context schema")
                 signature = (r["layout_family"], tuple(r["layout_context"]), tag)
@@ -172,7 +174,9 @@ def layers_for(net, trim_context=False):
         ]
     }
     if trim_context:
-        layers["encoder"]["w"] = [row[: 2 * DIM] for row in layers["encoder"]["w"]]
+        layers["encoder"]["w"] = [
+            row[: 2 * net.head.out_features] for row in layers["encoder"]["w"]
+        ]
     return layers
 
 
@@ -180,7 +184,7 @@ def export(net, mean, std, metrics, path, stats, blend=None):
     result = {
         "version": "factory-jepa-v1",
         "interval": 12,
-        "features": DIM,
+        "features": len(mean),
         "mean": mean.tolist(),
         "std": std.tolist(),
         "layers": layers_for(net),
@@ -188,7 +192,9 @@ def export(net, mean, std, metrics, path, stats, blend=None):
     }
     if len(stats[0]):
         result.update(
-            version="factory-jepa-layout-v3",
+            version="factory-jepa-loop-v4"
+            if len(mean) == 26
+            else "factory-jepa-layout-v3",
             context={
                 "schema": "directed-line-v1",
                 "mean": stats[0].tolist(),
@@ -280,11 +286,17 @@ class Calibrated:
         state, _ = self.blind(h, x, a, c)
         result = (state + self.alpha * (graph - state)) * self.std + self.mean
         result[:, :19] = result[:, :19].clamp(min=0)
-        result[:, 21] = result[:, 21].clamp(min=0)
+        result[:, 21:] = result[:, 21:].clamp(min=0)
         result[:, [13, 14, 18]] = result[:, [13, 14, 18]].clamp(max=1)
         layout = c * self.cs + self.cm
         for field, slot in self.presence.items():
             result[:, field] = torch.where(layout[:, slot] < 0.5, 0.0, result[:, field])
+        if result.shape[1] == 26:
+            outstanding = (x[:, 25] * self.std[25] + self.mean[25]).clamp(min=0)
+            result[:, 8] = torch.minimum(result[:, 8], outstanding)
+            result[:, 25] = outstanding - result[:, 8]
+            result[:, 0] = torch.minimum(result[:, 0], result[:, 25])
+            result[:, 24] = torch.minimum(result[:, 24], result[:, 0])
         pred = (result - self.mean) / self.std
         pred[:, 15:18] = x[:, 15:18]
         return pred, z
@@ -396,7 +408,9 @@ def main():
 
     for name in models:
         torch.manual_seed(args.seed)
-        raw = Model(name == "direct", context_dim, name == "blind").to(device)
+        raw = Model(name == "direct", context_dim, name == "blind", len(mean)).to(
+            device
+        )
         net = (
             DDP(raw, device_ids=[local] if device.type == "cuda" else None)
             if world > 1
@@ -513,7 +527,7 @@ def main():
                 save_parity(raw, groups["test"], sets["test"], mean, std, out)
     if rank == 0:
         if context_dim:
-            graph = Model(False, context_dim).to(device)
+            graph = Model(False, context_dim, features=len(mean)).to(device)
             graph.load_state_dict(
                 torch.load(out / "jepa.pt", map_location=device, weights_only=False)[
                     "state"

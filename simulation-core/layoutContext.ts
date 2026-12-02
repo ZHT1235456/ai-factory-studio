@@ -1,6 +1,6 @@
 import { distance, support } from './geometry';
 import { edgeKey, type Layout } from './layout';
-import { productive, type Kind, type Project } from './project';
+import { productive, transportLinks, type Kind, type Project } from './project';
 import { length } from './route';
 
 export const contextSchema = 'directed-line-v1';
@@ -69,7 +69,7 @@ export function layoutContext(p: Project, layout: Layout): number[] {
   let directGap = 0,
     heightGap = 0,
     requested = 0;
-  for (const [a, b] of p.links) {
+  for (const [a, b] of transportLinks(p)) {
     const from = byId.get(a),
       to = byId.get(b);
     if (!from || !to) continue;

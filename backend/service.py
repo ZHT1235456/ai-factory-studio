@@ -157,6 +157,7 @@ class Train(BaseModel):
 
 
 class Generate(BaseModel):
+    circulation: bool = False
     episodes: int = Field(120, ge=10, le=2000)
     steps: int = Field(64, ge=4, le=400)
     seed: int = Field(609, ge=0, le=2**31 - 1)
@@ -216,7 +217,7 @@ def generate(r: Generate):
         [
             NODE,
             str(ROOT / "dist-headless/factory.cjs"),
-            "generate",
+            "generate-loops" if r.circulation else "generate",
             str(part),
             str(r.episodes),
             str(r.steps),
@@ -369,10 +370,16 @@ def predict(req: Predict):
             pred = (now + change) * std + mean
             if blend:
                 pred[:19] = np.maximum(0, pred[:19])
-                pred[21] = max(0, pred[21])
+                pred[21:] = np.maximum(0, pred[21:])
                 pred[[13, 14, 18]] = np.minimum(1, pred[[13, 14, 18]])
                 pred[absent] = 0
                 pred[15:18] = now[15:18] * std[15:18] + mean[15:18]
+                if w["features"] == 26:
+                    outstanding = max(0, now[25] * std[25] + mean[25])
+                    pred[8] = min(pred[8], outstanding)
+                    pred[25] = outstanding - pred[8]
+                    pred[0] = min(pred[0], pred[25])
+                    pred[24] = min(pred[24], pred[0])
             states.append(pred)
             hist, now = now, (pred - mean) / std
         return np.array(states)

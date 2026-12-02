@@ -3,7 +3,7 @@ import { snapInput } from '../../../simulation-core/ports';
 import { create } from 'zustand';
 import {
   copy,
-  demo,
+  closedLoopDemo,
   device,
   parseProject,
   specs,
@@ -12,6 +12,7 @@ import {
   type Device,
 } from '../../../simulation-core/project';
 import type { Snapshot, Factory, Action } from '../../../simulation-core/engine';
+import type { compareDispatch } from '../../../simulation-core/dispatch';
 export type CameraMode = '正交' | '透视' | '俯视' | '第一人称';
 export interface Branch {
   name: string;
@@ -65,10 +66,19 @@ export interface State {
   dialog: string;
   showPaths: boolean;
   modelReady: boolean;
+  modelName: string;
+  loopObservation: number[];
+  comparison: ReturnType<typeof compareDispatch> | null;
+  comparing: boolean;
 }
 export const worker = new Worker(new URL('../simulation/worker.ts', import.meta.url), { type: 'module' });
 let revision = 0;
 export function send(type: string, props: Record<string, unknown> = {}) {
+  if (type === 'auto' || type === 'action') {
+    const enabled = type === 'auto' && !!props.enabled;
+    const p = get().p;
+    if (!!p.autoDispatch !== enabled) set({ p: { ...p, autoDispatch: enabled }, dirty: true });
+  }
   if (type === 'load') {
     revision++;
     set({
@@ -79,12 +89,14 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       layoutContext: [],
       sim: null,
       metrics: null,
+      comparison: null,
+      comparing: false,
       playing: false,
     });
   }
   worker.postMessage({ type, revision, ...props });
 }
-const initial = demo();
+const initial = closedLoopDemo();
 export const useStudio = create<State>(() => ({
   p: initial,
   selected: ['CNC-01'],
@@ -127,6 +139,10 @@ export const useStudio = create<State>(() => ({
   dialog: '',
   showPaths: false,
   modelReady: false,
+  modelName: 'circulation-v4-cpu',
+  comparison: null,
+  comparing: false,
+  loopObservation: [],
 }));
 export const set = useStudio.setState,
   get = useStudio.getState;
@@ -144,9 +160,9 @@ export function change(fn: (p: Project) => void) {
     parseProject(JSON.stringify(p));
   } catch (e) {
     notify(String(e));
-    return;
+    return false;
   }
-  if (JSON.stringify(p) === JSON.stringify(s.p)) return;
+  if (JSON.stringify(p) === JSON.stringify(s.p)) return true;
   set({
     p,
     past: [...s.past.slice(-49), s.p],
@@ -156,6 +172,7 @@ export function change(fn: (p: Project) => void) {
     selected: s.selected.filter((id) => p.devices.some((d) => d.id === id)),
   });
   send('load', { project: p, keep: true });
+  return true;
 }
 export function undo(redo = false) {
   const s = get(),
@@ -230,6 +247,7 @@ export function removeSelected() {
   change((p) => {
     p.devices = p.devices.filter((d) => !ids.includes(d.id));
     p.links = p.links.filter(([a, b]) => !ids.includes(a) && !ids.includes(b));
+    if (p.circuits) p.circuits = p.circuits.filter((c) => !c.stops.some((id) => ids.includes(id)));
   });
 }
 export function connect(a: string, b: string) {
@@ -269,10 +287,16 @@ worker.onmessage = (e) => {
       lanes: m.lanes,
       series: m.series,
       obs: m.observations,
+      loopObservation: m.loopObservation,
+      modelName: m.modelName,
       outlook: m.outlook,
       previous: m.previous,
     });
-  if (m.type === 'error') notify(m.message);
+  if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
+  if (m.type === 'error') {
+    set({ comparing: false });
+    notify(m.message);
+  }
   if (m.type === 'future')
     set({
       branches: m.branches,

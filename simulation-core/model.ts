@@ -74,6 +74,12 @@ function stepModel(w: Weights, h: number[], x: number[], a: Action, bias?: numbe
     for (let i = 0; i < pred.length; i++) if (i !== 19 && i !== 20) pred[i] = Math.max(0, pred[i]);
     for (const i of [13, 14, 18]) pred[i] = Math.min(1, pred[i]);
     for (const [field, slot] of requiredCounts) if (context[slot] < 0.5) pred[field] = 0;
+    if (w.features === 26) {
+      pred[8] = Math.min(pred[8], Math.max(0, x[25]));
+      pred[25] = Math.max(0, x[25]) - pred[8];
+      pred[0] = Math.min(pred[0], pred[25]);
+      pred[24] = Math.min(pred[24], pred[0]);
+    }
     for (const i of [15, 16, 17]) pred[i] = x[i];
   }
   return pred;

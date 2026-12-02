@@ -21,6 +21,7 @@ export interface VisiblePart {
 export interface SceneState {
   stations: Record<string, DevicePose>;
   parts: Map<number, VisiblePart>;
+  trays: Map<number, VisiblePart>;
 }
 const progress = (u?: Unit) => (u?.active ? clamp01(1 - u.remaining / u.duration) : 0);
 function beltPoint(d: Device, part: Part, f: number): XYZ {
@@ -128,5 +129,42 @@ export function sceneState(
       parts.get(u.active!.id)!.point = positionOf(d, u, u.active!, f, layout);
     }
   }
-  return { stations, parts };
+  // Tray identity survives unloading, reloading and stacking in the source magazine.
+  const trayPositions = (s: Snapshot, items: ReturnType<typeof partsOf>) => {
+    const trays = new Map<number, { pose: VisiblePart; payload?: number }>();
+    for (const [payload, { part, visible }] of items) {
+      if (part.tray) trays.set(part.tray, { pose: { ...visible, id: part.tray }, payload });
+    }
+    for (const d of project.devices) {
+      const pool = s.trayPools?.[d.id];
+      pool?.forEach((id, i) => {
+        const point = support(d, 0);
+        point[1] += i * 0.012;
+        trays.set(id, { pose: { id, owner: d.id, point } });
+      });
+    }
+    return trays;
+  };
+  const trays = new Map<number, VisiblePart>();
+  if (after.trayPools) {
+    const next = trayPositions(after, current),
+      old = before === after ? next : trayPositions(before, previous);
+    for (const [id, item] of next) {
+      const prior = old.get(id) ?? item;
+      const tracking =
+        item.payload !== undefined && prior.payload === item.payload ? parts.get(item.payload) : undefined;
+      const point = tracking
+        ? ([...tracking.point] as XYZ)
+        : between(prior.pose.point, item.pose.point, alpha);
+      point[1] -= 0.054;
+      trays.set(id, { id, owner: alpha < 1 ? prior.pose.owner : item.pose.owner, point });
+    }
+    for (const [id, part] of parts) {
+      if (id < 0) parts.delete(id);
+      else if ((previous.get(id) ?? current.get(id))?.part.tray)
+        part.point = [part.point[0], part.point[1] + 0.012, part.point[2]];
+    }
+  }
+  return { stations, parts, trays };
 }
+export const trayInstanceLabel = (id: number) => 0xf00000 + id;

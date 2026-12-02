@@ -1,16 +1,51 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { Factory, defaultAction, type Action } from '../simulation-core/engine';
-import { randomProject } from '../simulation-core/project';
+import { parseProject, randomProject } from '../simulation-core/project';
 import { familyProject, families } from '../simulation-core/layoutFamilies';
 import { layoutContext } from '../simulation-core/layoutContext';
 import { cem, predict, type Weights } from '../simulation-core/model';
+import { acceptanceLine, compareDispatch, windowClock } from '../simulation-core/dispatch';
+import { loopTrainingProject } from '../simulation-core/data';
 const [path, out] = process.argv.slice(2),
   weights = JSON.parse(readFileSync(path + '/weights.json', 'utf8')) as Weights;
 const ref = JSON.parse(readFileSync(path + '/parity.json', 'utf8'));
 const expected = predict(weights, ref.history, ref.observation, ref.action, ref.layout_context);
 const maxDifference = Math.max(...expected.map((v, i) => Math.abs(v - ref.expected[i])));
 if (maxDifference > 2e-4) throw Error('PyTorch / JS parity ' + maxDifference);
+if (weights.features === 26) {
+  const f = acceptanceLine();
+  const acceptance = compareDispatch(f, weights, windowClock(f, weights), true);
+  const runs = Array.from({ length: 9 }, (_, i) => {
+    const seed = 28000001 + i * 2909;
+    const { p, family } = loopTrainingProject(seed, i);
+    const start = new Factory(p);
+    return {
+      seed,
+      family,
+      results: compareDispatch(start, weights, windowClock(start, weights), false, 7200),
+    };
+  });
+  const belt = parseProject(readFileSync('examples/belt-return.aifactory', 'utf8'));
+  for (const seed of [907, 1891, 3271]) {
+    const start = new Factory({ ...belt, seed });
+    runs.push({
+      seed,
+      family: 'conveyor-return (external)',
+      results: compareDispatch(start, weights, windowClock(start, weights), false, 7200),
+    });
+  }
+  writeFileSync(
+    out,
+    JSON.stringify(
+      { torch_js_max_difference: maxDifference, control_interval_s: 12, horizon_s: 48, acceptance, runs },
+      null,
+      2,
+    ),
+  );
+  console.log(JSON.stringify(acceptance));
+  process.exit(0);
+}
 const runs = [];
 let inferenceMs = 0,
   ruleMs = 0;

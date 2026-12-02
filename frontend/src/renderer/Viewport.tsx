@@ -7,12 +7,12 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { buildAsset } from '../procedural';
 import { releaseGeometry } from '../procedural/primitives';
 import { bindMotion, workpieceLayer } from '../procedural/motion';
-import { sceneState, type SceneState } from '../../../simulation-core/sceneState';
+import { sceneState, trayInstanceLabel, type SceneState } from '../../../simulation-core/sceneState';
 import { edgeKey } from '../../../simulation-core/layout';
 import { support } from '../../../simulation-core/geometry';
 import { floor, contact, lighting } from './floor';
 import { useStudio, get, set, pick, add, change, notify, send } from '../editor/store';
-import { productive, specs, type Device, type Kind } from '../../../simulation-core/project';
+import { productive, specs, transportLinks, type Device, type Kind } from '../../../simulation-core/project';
 import type { spatialWorld } from './physics';
 type Physics = Awaited<ReturnType<typeof spatialWorld>>;
 let screenPoint: ((x: number, y: number) => T.Vector3 | null) | undefined;
@@ -185,7 +185,7 @@ function Scene() {
       : 0;
     viewTime = s.sim.t + alpha;
     displayed = sceneState(s.p, s.layout, s.upcoming ?? s.sim, s.sim, alpha);
-    work.update(displayed.parts);
+    work.update(displayed.parts, displayed.trays);
   }, -2);
   const keys = useRef(new Set<string>());
   useEffect(
@@ -279,7 +279,7 @@ function Scene() {
         lines.add(arrow);
       }
     }
-    for (const [a, b] of p.links) {
+    for (const [a, b] of transportLinks(p)) {
       const x = p.devices.find((d) => d.id === a)!,
         y = p.devices.find((d) => d.id === b)!;
       const joint = physical?.edges[edgeKey(a, b)];
@@ -566,15 +566,19 @@ function Scene() {
           while (ancestor && !ancestor.userData.device) ancestor = ancestor.parent;
           const id = ancestor?.userData.device;
           const index = id ? p.devices.findIndex((d) => d.id === id) : -1;
-          const value = o.userData.part
+          const value = o.userData.tray
             ? instance
-              ? p.devices.length + o.userData.part
-              : Object.keys(specs).length + 1
-            : index < 0
-              ? 0
-              : instance
-                ? index + 1
-                : Object.keys(specs).indexOf(p.devices[index].kind) + 1;
+              ? trayInstanceLabel(o.userData.tray)
+              : Object.keys(specs).indexOf('pallet') + 1
+            : o.userData.part
+              ? instance
+                ? p.devices.length + o.userData.part
+                : Object.keys(specs).length + 1
+              : index < 0
+                ? 0
+                : instance
+                  ? index + 1
+                  : Object.keys(specs).indexOf(p.devices[index].kind) + 1;
           const m = new T.MeshBasicMaterial({
             color: new T.Color().setHex(value, T.SRGBColorSpace),
             toneMapped: false,
@@ -619,6 +623,7 @@ function Scene() {
         camera_world: camera.matrixWorld.toArray(),
         projection: camera.projectionMatrix.toArray(),
         classes: [...Object.keys(specs), 'workpiece'],
+        trays: [...(displayed?.trays.values() ?? [])].map((t) => ({ ...t, label: trayInstanceLabel(t.id) })),
         workpieces: [...(displayed?.parts.values() ?? [])].map((x) => ({
           ...x,
           label: p.devices.length + x.id,

@@ -1426,3 +1426,81 @@ h4 small {
 .side .forecast-scroll th:first-child{padding-left:8px}
 .side .forecast-scroll td{font-variant-numeric:tabular-nums}
 .side:has(.live-model)>.drag-handle{right:8px;top:61px}
+.dispatch-strip {
+  padding: 5px 12px;
+  border-bottom: 1px solid #344347;
+  display: grid;
+  gap: 3px;
+  background: #1b282b;
+}
+.dispatch-strip > div,
+.loop-tabs,
+.loop-route > div,
+.loop-stops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dispatch-strip > div {
+  justify-content: space-between;
+}
+.dispatch-strip label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.dispatch-strip input {
+  accent-color: #63cdb4;
+}
+.dispatch-strip button,
+.loop-route button,
+.loop-stops button {
+  background: transparent;
+  color: #a8e2d6;
+  border: 0;
+  cursor: pointer;
+}
+.dispatch-strip small {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #adbfc0;
+}
+.loop-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.loop-dialog th,
+.loop-dialog td {
+  padding: 5px 4px;
+  text-align: left;
+  border-bottom: 1px solid #354447;
+}
+.loop-dialog caption {
+  text-align: left;
+  color: #a8e2d6;
+  margin: 8px 0;
+}
+.loop-dialog p {
+  margin: 10px 0;
+}
+.loop-route {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #354447;
+}
+.loop-route code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.loop-stops {
+  flex-wrap: wrap;
+}
+.loop-stops button {
+  border: 1px solid #415759;
+  padding: 4px;
+}

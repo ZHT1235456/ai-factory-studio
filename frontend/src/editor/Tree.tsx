@@ -13,7 +13,7 @@ import {
   Link2,
   Factory,
 } from 'lucide-react';
-import { specs, productive, type Kind } from '../../../simulation-core/project';
+import { specs, productive, transportLinks, type Kind } from '../../../simulation-core/project';
 import { useStudio, set, pick, add, change, connect } from './store';
 import { DeviceIcon, Button } from './widgets';
 export function Tree() {
@@ -187,6 +187,9 @@ export function Tree() {
             >
               连接设备
             </Button>
+            <Button label="管理托盘和返修回路" onClick={() => set({ dialog: 'circulation' })}>
+              管理托盘和返修回路
+            </Button>
           </>
         )}
       </div>
@@ -194,7 +197,7 @@ export function Tree() {
         <Boxes size={14} />
         <span>{p.devices.length} 台设备</span>
         <Network size={13} />
-        <span>{p.links.length} 条连接</span>
+        <span>{transportLinks(p).length} 条连接</span>
       </div>
     </>
   );

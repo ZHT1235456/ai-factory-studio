@@ -20,6 +20,9 @@ import { useLab, connect, disconnect, request, loadModel } from '../worldmodel/c
 import { capture } from '../renderer/Viewport';
 import { Button, Num } from './widgets';
 import { Orders } from './Orders';
+import { Circulation } from './Circulation';
+import { parseProject, usesCirculation } from '../../../simulation-core/project';
+import beltExample from '../../../examples/belt-return.aifactory?raw';
 export function Dialogs() {
   const dialog = useStudio((s) => s.dialog),
     p = useStudio((s) => s.p),
@@ -67,6 +70,7 @@ export function Dialogs() {
   };
   const titles: Record<string, string> = {
     project: '项目管理',
+    circulation: '生产闭环',
     guide: '新手向导',
     unsaved: '保存项目修改？',
     exit: '退出 AI Factory Studio？',
@@ -90,6 +94,7 @@ export function Dialogs() {
           <Button label="关闭对话框" icon={X} onClick={close} />
         </header>
         <div className="dialog-body">
+          {dialog === 'circulation' && <Circulation />}
           {dialog === 'guide' && (
             <div className="guide-intro">
               <h3>搭一条能出件的输送线</h3>
@@ -120,6 +125,13 @@ export function Dialogs() {
                 </Button>
                 <Button icon={Layers} label="载入示范产线" onClick={() => newProject()}>
                   载入示范产线
+                </Button>
+                <Button
+                  icon={Layers}
+                  label="载入回程输送带产线"
+                  onClick={() => newProject(false, false, parseProject(beltExample))}
+                >
+                  回程输送带示例
                 </Button>
                 <Button icon={FolderOpen} label="打开项目文件" onClick={() => open()}>
                   打开项目文件
@@ -185,6 +197,9 @@ export function Dialogs() {
                 />
               </div>
               <Orders />
+              <Button label="工单交付与回路配置" onClick={() => set({ dialog: 'circulation' })}>
+                工单交付与回路配置
+              </Button>
               {recent.length > 0 && (
                 <>
                   <h4>最近项目</h4>
@@ -436,6 +451,7 @@ export function Dialogs() {
                       onClick={() =>
                         action(async () => {
                           const res = await request('/v1/datasets', {
+                            circulation: usesCirculation(p),
                             episodes: Math.max(10, episodes),
                             steps,
                             seed: p.seed,

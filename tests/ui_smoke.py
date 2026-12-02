@@ -21,7 +21,7 @@ def smoke():
     worker.start()
     errors = []
     checks = []
-    out = ROOT / "docs/verification"
+    out = ROOT / "docs/verification/v0.4.0"
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -63,7 +63,7 @@ def smoke():
         viewport_height = page.locator(".viewport").bounding_box()["height"]
         page.locator(".side .forecast-metrics summary").click()
         assert page.locator(".viewport").bounding_box()["height"] == viewport_height
-        assert table.is_visible() and table.locator("tbody tr:has(td)").count() == 22
+        assert table.is_visible() and table.locator("tbody tr:has(td)").count() == 26
         assert table.locator("tbody tr:has(td)").first.locator("td").count() == 4
         assert table.get_by_text("剩余电量", exact=False).count() == 1
         page.locator(".forecast-metrics summary").click()
@@ -71,6 +71,23 @@ def smoke():
         assert live.locator(".live-total strong").inner_text().strip() != "— 件"
         live.get_by_text("当前快照 · 00:03:00").wait_for()
         assert live.locator(".live-windows span").count() == 4
+        switch = page.get_by_role("switch", name="自动调度")
+        assert switch.is_checked()
+        switch.uncheck()
+        switch.check()
+        page.locator(".dispatch-strip button").click()
+        dialog = page.get_by_role("dialog", name="生产闭环")
+        dialog.get_by_role("button", name="回路", exact=True).click()
+        dialog.get_by_text("返修 · CNC-02", exact=True).wait_for()
+        dialog.get_by_role("button", name="对照", exact=True).click()
+        dialog.get_by_role("button", name="运行20件验收").click()
+        results = dialog.get_by_role("table", name="调度对照结果")
+        results.wait_for(timeout=45000)
+        assert results.get_by_text("21 / 20 / 1", exact=True).count() == 2
+        assert results.get_by_text("0 / 6", exact=True).count() == 2
+        page.screenshot(path=str(out / "dispatch-comparison.png"))
+        dialog.get_by_role("button", name="关闭对话框").click()
+        checks.append("automatic dispatch switch, physical routes, same-snapshot 20-good acceptance")
         assert not page.locator(".webgl-error").count()
         page.get_by_role("button", name="单步运行", exact=True).click()
         page.get_by_text("00:03:01", exact=True).first.wait_for()
@@ -101,7 +118,7 @@ def smoke():
         page.get_by_text("SE-01", exact=True).first.wait_for()
         checks.append("library add")
         page.get_by_role("button", name="AI 规划", exact=True).click()
-        page.get_by_text("未见布局 · 单步 RMSE", exact=True).wait_for()
+        page.get_by_text("留出轨迹 · 单步 RMSE", exact=True).wait_for()
         page.get_by_role("button", name="运行未来推演", exact=True).click()
         page.get_by_text("CEM 推荐", exact=True).wait_for()
         checks.append("CEM and rule validation")
@@ -112,7 +129,7 @@ def smoke():
         first = json.loads(
             Path(dl.value.path()).read_text(encoding="utf8").splitlines()[0]
         )
-        assert first["dataset_version"] == 3 and len(first["layout_context"]) == 186
+        assert first["dataset_version"] == 4 and len(first["layout_context"]) == 186 and len(first["observation"]) == 26
         checks.append("dataset export")
         page.get_by_role("button", name="数据采集", exact=True).click()
         with page.expect_download(timeout=60000) as cap:
@@ -124,6 +141,7 @@ def smoke():
         )
         assert frame["classes"][-1] == "workpiece"
         assert len(frame["workpieces"]) == int(frame["observation"][0])
+        assert len(frame["trays"]) == 6
         checks.append("four render channels and continuous workpiece IDs")
         page.get_by_role("button", name="关闭对话框", exact=True).click()
         page.get_by_role("button", name="训练曲线", exact=True).click()
@@ -199,7 +217,7 @@ def smoke():
         button("打开项目文件").click()
         with page.expect_file_chooser() as picker:
             button("放弃这次修改").click()
-        picker.value.set_files(str(out / "relay-assembly.aifactory"))
+        picker.value.set_files(str(out.parent / "relay-assembly.aifactory"))
         page.wait_for_function(
             "document.querySelector('.project-button')?.textContent.includes('双臂接力装配线')"
         )
@@ -208,6 +226,20 @@ def smoke():
         checks.append(
             "published dual-arm assembly project opens and forecasts through the editor"
         )
+        page.locator(".project-button").click()
+        with page.expect_file_chooser() as picker:
+            button("打开项目文件").click()
+        picker.value.set_files(str(ROOT / "examples/closed-loop.aifactory"))
+        page.locator(".dispatch-strip button").click()
+        dialog.get_by_role("button", name="回路", exact=True).click()
+        dialog.get_by_role("button", name="编辑", exact=True).first.click()
+        number = dialog.get_by_role("spinbutton", name="供给站托盘数")
+        number.fill("4")
+        number.press("Enter")
+        dialog.get_by_role("button", name="应用回路").click()
+        dialog.get_by_role("button", name="工单", exact=True).click()
+        dialog.get_by_text("IN-01 可用托盘 4 / 4",exact=False).wait_for()
+        checks.append("authored pallet circuit restarts with the saved stock count")
         browser.close()
     http.shutdown()
     (out / "ui-tests.json").write_text(

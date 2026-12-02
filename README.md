@@ -1,10 +1,28 @@
 # AI Factory Studio
 
-AI Factory Studio 是面向 Windows x64 的工业仿真桌面软件。打开 [AI-Factory-Studio.exe](https://github.com/ZHT1235456/ai-factory-studio/releases/download/v0.3.3/AI-Factory-Studio.exe) 即可进入精密加工示范线。该文件内置 23 类程序化设备、物料流仿真核心、Rapier WASM 及0.3.0 多布局世界模型的完整权重。离线编辑、项目读写、仿真和模型推演使用本机资源。Windows 需要支持 WebGL 2 的图形环境及系统 WebView2 运行时。[Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+AI Factory Studio 是面向 Windows x64 的工业仿真桌面软件。打开 [AI-Factory-Studio.exe](https://github.com/ZHT1235456/ai-factory-studio/releases/latest/download/AI-Factory-Studio.exe) 即可进入精密加工示范线。该文件内置 23 类程序化设备、物料流仿真核心、Rapier WASM 以及普通产线与闭环产线的两套 JEPA 权重。离线编辑、项目读写、仿真和模型推演使用本机资源。Windows 需要支持 WebGL 2 的图形环境及系统 WebView2 运行时。[Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 [阅读中文开发日志（PDF）](docs/development-log.pdf) · [LaTeX 源文件](docs/development-log.tex)
 
-![主工作台与侧栏中的实时预测](docs/verification/workspace.png)
+![主工作台与侧栏中的实时预测](docs/verification/v0.4.0/workspace.png)
+
+## 运行闭环示范线
+
+打开软件后点「运行」。这张工单需要 20 件合格品，线上共有 6 只编号托盘。报废件由上料站补投，待修件随回送车返回 CNC-02 精加工，再经过原质检站。点右侧「工单」可查已投、已交、报废和在制数。在「回路」里可按工位顺序编辑托盘和返修路线；项目菜单另有一条使用回程输送带的示例。
+
+右侧「自动调度」每 12 个仿真秒重新比较未来 48 秒的控制方案，显示执行的投料、主轴和物流设置，以及上一窗预计和实际出库件数。「工单 → 对照 → 运行 20 件验收」从同一初态分别运行固定节拍和自动调度。第 110–155 秒停掉 CNC-02，过程中安排一次返修、一次报废。两种策略都应投料 21 件、交付 20 件，收回所有托盘。
+
+[AGV 回送示例](examples/closed-loop.aifactory) · [回程带示例](examples/belt-return.aifactory) · [训练与留出测试](experiments/circulation-v4-cpu/metrics.json) · [逐工况调度对照](experiments/circulation-v4-cpu/closed-loop.json)
+
+复现闭环模型可从仓库根目录运行以下命令，训练使用 CPU。
+
+~~~powershell
+npm.cmd ci
+npm.cmd run headless
+node dist-headless/factory.cjs generate-loops datasets/repeat-loop.jsonl 300 80 609
+python world_model/train.py datasets/repeat-loop.jsonl experiments/repeat-loop --epochs 55 --batch 256 --seed 609 --device cpu
+npx.cmd tsx scripts/evaluate.ts experiments/repeat-loop experiments/repeat-loop/closed-loop.json
+~~~
 
 ## 第一次搭线
 

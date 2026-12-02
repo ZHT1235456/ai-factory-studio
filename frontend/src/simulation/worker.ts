@@ -1,8 +1,19 @@
 import { Factory, WINDOW, type Snapshot, type Action } from '../../../simulation-core/engine';
-import { parseProject, type Project } from '../../../simulation-core/project';
-import { layoutTrajectory } from '../../../simulation-core/data';
+import { parseProject, usesCirculation, type Project } from '../../../simulation-core/project';
+import { layoutTrajectory, loopTrajectory } from '../../../simulation-core/data';
 import { layoutContext } from '../../../simulation-core/layoutContext';
 import { cem, rollout, type Weights } from '../../../simulation-core/model';
+import baseWeights from '../../../experiments/topology-v3-cpu/weights.json';
+import loopWeights from '../../../experiments/circulation-v4-cpu/weights.json';
+import {
+  acceptanceLine,
+  compareDispatch,
+  controlledTick,
+  enableDispatch,
+  observation,
+  windowClock,
+  type WindowClock,
+} from '../../../simulation-core/dispatch';
 interface Frame {
   s: Snapshot;
   observation: number[];
@@ -19,16 +30,22 @@ let sim: Factory,
   fraction = 0,
   frames: Frame[] = [],
   cursor = 0,
-  previous: number[] = [],
-  anchor: number[] = [],
-  weights: Weights | undefined;
+  clock: WindowClock,
+  weights: Weights = baseWeights;
+let override: { name: string; weights: Weights } | undefined;
 function frame(): Frame {
-  return { s: sim.get_state(), observation: sim.observe(), previous: [...previous], anchor: [...anchor] };
+  return {
+    s: sim.get_state(),
+    observation: observation(sim, weights),
+    previous: [...clock.previous],
+    anchor: [...clock.anchor],
+  };
 }
 function rollingObservation(index: number) {
   const current = frames[index],
     start = frames[Math.max(0, index - WINDOW)];
   const obs = [...current.observation];
+  if (current.s.t >= WINDOW && current.s.t - start.s.t < WINDOW) return obs;
   obs[8] = current.s.good - start.s.good;
   obs[9] = current.s.energy - start.s.energy;
   obs[10] = current.s.scrap - start.s.scrap;
@@ -39,7 +56,8 @@ function publish() {
   let upcoming: Snapshot | null = null;
   if (playing || fraction > 0) {
     preview.set_state(sim.state);
-    upcoming = preview.tick();
+    controlledTick(preview, weights, context, { ...clock });
+    upcoming = preview.state;
   }
   const sample = frames.filter((_, i) => i % 3 === 0);
   const lanes = Object.fromEntries(
@@ -58,7 +76,9 @@ function publish() {
     playing,
     speed,
     times: frames.map((f) => f.s.t),
-    observations: sim.observe(),
+    observations: observation(sim, weights),
+    loopObservation: sim.loopObservation(),
+    modelName: override?.name ?? (weights.features === 26 ? 'circulation-v4-cpu' : 'topology-v3-cpu'),
     outlook:
       weights && frames.length && sim.nodes.length
         ? rollout(
@@ -69,32 +89,27 @@ function publish() {
             context,
           )
         : null,
-    previous,
+    previous: clock.previous,
     lanes,
     series: sample.map((f) => [f.s.t, f.s.created - f.s.good - f.s.scrap, f.s.good, f.s.energy]),
   });
 }
 function step() {
+  if (sim.settled()) {
+    playing = false;
+    return;
+  }
   if (cursor < frames.length - 1) frames.splice(cursor + 1);
-  const s = sim.state;
-  if (s.t % WINDOW === 0) {
-    previous = sim.observe();
-    anchor = [s.good, s.energy, s.scrap];
-  }
-  sim.tick();
-  if (s.t % WINDOW === 0) {
-    s.lastGood = s.good - anchor[0];
-    s.lastEnergy = s.energy - anchor[1];
-    s.lastScrap = s.scrap - anchor[2];
-  }
+  controlledTick(sim, weights, context, clock);
   frames.push(frame());
   if (frames.length > 481) frames.shift();
   cursor = frames.length - 1;
-  if (s.good + s.scrap >= sim.p.order) playing = false;
+  if (sim.settled()) playing = false;
 }
 function load(p: Project, warm = 0, keep = false) {
   const old = sim;
   sim = new Factory(p);
+  weights = override?.weights ?? (usesCirculation(p) ? loopWeights : baseWeights);
   preview = new Factory(sim.p, undefined, sim.layout);
   playing = false;
   fraction = 0;
@@ -112,6 +127,7 @@ function load(p: Project, warm = 0, keep = false) {
       const physical = (p: Project) =>
         JSON.stringify([
           p.links,
+          p.circuits,
           p.devices.map((d) => [
             d.id,
             d.kind,
@@ -126,6 +142,7 @@ function load(p: Project, warm = 0, keep = false) {
             d.travel,
             d.route,
             d.section,
+            d.palletCount,
             d.kind === 'robot' ? d.cycle : 0,
           ]),
         ]);
@@ -138,10 +155,7 @@ function load(p: Project, warm = 0, keep = false) {
         postMessage({ type: 'notice', revision, message: '布局或容量已变化，仿真从零时刻重新开始' });
     }
   }
-  if (!carried) {
-    previous = sim.observe();
-    anchor = [0, 0, 0];
-  }
+  if (!carried) clock = windowClock(sim, weights);
   frames = [frame()];
   cursor = 0;
   for (let i = 0; i < warm; i++) step();
@@ -157,7 +171,7 @@ self.onmessage = (e) => {
         break;
       case 'play':
         advanceClock();
-        playing = !playing;
+        playing = !playing && !sim.settled();
         last = performance.now();
         publish();
         break;
@@ -182,8 +196,7 @@ self.onmessage = (e) => {
         fraction = 0;
         cursor = idx;
         sim.set_state(frames[idx].s);
-        previous = [...frames[idx].previous];
-        anchor = [...frames[idx].anchor];
+        clock = { previous: [...frames[idx].previous], anchor: [...frames[idx].anchor] };
         publish();
         break;
       }
@@ -194,12 +207,42 @@ self.onmessage = (e) => {
         publish();
         break;
       case 'action':
+        enableDispatch(sim, false);
+        sim.p.autoDispatch = false;
         sim.state.action = m.action;
         frames[cursor] = frame();
         publish();
         break;
+      case 'auto':
+        enableDispatch(sim, !!m.enabled);
+        sim.p.autoDispatch = !!m.enabled;
+        frames[cursor] = frame();
+        publish();
+        break;
+      case 'stopStation':
+      case 'inspectNext':
+        if (m.type === 'stopStation') sim.setStopped(m.id, !!m.stopped);
+        else sim.inspectNext(m.id, m.outcome);
+        frames[cursor] = frame();
+        publish();
+        break;
+      case 'compareDispatch': {
+        playing = false;
+        fraction = 0;
+        publish();
+        const test = m.acceptance ? acceptanceLine() : sim;
+        const w = m.acceptance ? loopWeights : weights;
+        const results = compareDispatch(test, w, m.acceptance ? windowClock(test, w) : clock, !!m.acceptance);
+        postMessage({ type: 'comparison', revision, results });
+        break;
+      }
       case 'weights':
         weights = m.weights;
+        override = { name: m.name, weights };
+        clock = windowClock(sim, weights);
+        if (sim.state.dispatch) delete sim.state.dispatch.current;
+        frames = [frame()];
+        cursor = 0;
         publish();
         break;
       case 'future': {
@@ -208,7 +251,8 @@ self.onmessage = (e) => {
         fraction = 0;
         publish();
         const start = performance.now(),
-          x = sim.observe(),
+          x = rollingObservation(cursor),
+          previous = rollingObservation(Math.max(0, cursor - WINDOW)),
           strategies: { name: string; actions: Action[] }[] = [
             { name: '当前设置', actions: Array(m.horizon).fill(sim.state.action) },
             { name: '候选策略', actions: Array(m.horizon).fill(m.action) },
@@ -223,7 +267,10 @@ self.onmessage = (e) => {
           const pred = rollout(weights!, previous, x, s.actions, context);
           const inference = performance.now() - now;
           const fork = new Factory(sim.p, sim.get_state(), sim.layout);
-          const truth = s.actions.map((a) => fork.step(a).observation);
+          const truth = s.actions.map((a) => {
+            fork.step(a);
+            return observation(fork, weights);
+          });
           return {
             ...s,
             pred,
@@ -246,14 +293,14 @@ self.onmessage = (e) => {
       }
       case 'data': {
         const rows = [];
-        for (let i = 0; i < m.episodes; i++)
-          for (const r of layoutTrajectory(
-            sim.p.seed + i * 7919,
-            i,
-            m.steps,
-            m.randomize ? undefined : sim.p,
-          ))
-            rows.push(JSON.stringify(r));
+        for (let i = 0; i < m.episodes; i++) {
+          const seed = sim.p.seed + i * 7919;
+          const samples =
+            m.randomize && usesCirculation(sim.p)
+              ? loopTrajectory(seed, i, m.steps)
+              : layoutTrajectory(seed, i, m.steps, m.randomize ? undefined : sim.p);
+          for (const r of samples) rows.push(JSON.stringify(r));
+        }
         postMessage({ type: 'download', content: rows.join('\n') + '\n', rows: rows.length });
         break;
       }

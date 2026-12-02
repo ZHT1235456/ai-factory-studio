@@ -1,7 +1,7 @@
 import { armPlan, parkedArm, keyOfPlan, type ArmPlan } from './armMotion';
 import { armEnvelopes, distance, envelopes, overlap, support, type XYZ } from './geometry';
 import { length, planRoute } from './route';
-import { productive, type Device, type Point, type Project } from './project';
+import { productive, transportLinks, type Device, type Point, type Project } from './project';
 
 export interface LayoutIssue {
   devices: string[];
@@ -55,6 +55,16 @@ export function fitInterface(a: Device, b: Device, routes: Record<string, Point[
 }
 export function compileLayout(p: Project): Layout {
   const layout: Layout = { routes: {}, plans: {}, edges: {}, issues: [], obstructed: [] };
+  const links = transportLinks(p);
+  const returns = new Set<string>(),
+    circuitArms = new Set<string>();
+  for (const circuit of p.circuits ?? []) {
+    const stops = circuit.stops;
+    for (let i = 1; i < stops.length; i++) {
+      returns.add(edgeKey(stops[i - 1], stops[i]));
+      if (i + 1 < stops.length) circuitArms.add(keyOfPlan(stops[i], stops[i - 1], stops[i + 1]));
+    }
+  }
   const byId = new Map(p.devices.map((d) => [d.id, d]));
   const bodies = p.devices.map((d) => ({ d, boxes: envelopes(d) }));
   const blocked = new Set<string>();
@@ -86,10 +96,14 @@ export function compileLayout(p: Project): Layout {
     }
   }
   layout.obstructed = [...blocked];
-  for (const [ai, bi] of p.links) {
+  for (const [ai, bi] of links) {
     const a = byId.get(ai)!,
       b = byId.get(bi)!;
-    if (!productive(a) || !productive(b) || a.kind === 'sink' || b.kind === 'source') {
+    if (
+      !productive(a) ||
+      !productive(b) ||
+      ((a.kind === 'sink' || b.kind === 'source') && !returns.has(edgeKey(ai, bi)))
+    ) {
       issue([ai, bi], '设备不支持该方向的物料交接');
       continue;
     }
@@ -104,8 +118,8 @@ export function compileLayout(p: Project): Layout {
     else layout.edges[edgeKey(ai, bi)] = result;
   }
   for (const arm of p.devices.filter((d) => d.kind === 'robot' && !blocked.has(d.id))) {
-    const upstream = p.links.filter((l) => l[1] === arm.id).map((l) => byId.get(l[0])!);
-    const downstream = p.links.filter((l) => l[0] === arm.id).map((l) => byId.get(l[1])!);
+    const upstream = links.filter((l) => l[1] === arm.id).map((l) => byId.get(l[0])!);
+    const downstream = links.filter((l) => l[0] === arm.id).map((l) => byId.get(l[1])!);
     if (!upstream.length || !downstream.length) issue([arm.id], '机械臂需要取件和放件工位');
     const nearby = bodies
       .filter((b) => b.d.id !== arm.id && b.d.kind !== 'agv')
@@ -117,10 +131,16 @@ export function compileLayout(p: Project): Layout {
       );
     for (const a of upstream)
       for (const b of downstream) {
+        const circuitTrip = circuitArms.has(keyOfPlan(arm.id, a.id, b.id));
+        if (
+          !circuitTrip &&
+          (!p.links.some(([from, to]) => from === a.id && to === arm.id) ||
+            !p.links.some(([from, to]) => from === arm.id && to === b.id))
+        )
+          continue;
         if (
           [a, b].some((d) => blocked.has(d.id) || !productive(d) || d.kind === 'robot') ||
-          a.kind === 'sink' ||
-          b.kind === 'source'
+          (!circuitTrip && (a.kind === 'sink' || b.kind === 'source'))
         )
           continue;
         if (a.id === b.id) {
@@ -145,13 +165,35 @@ export function compileLayout(p: Project): Layout {
       }
   }
   for (const d of p.devices.filter(productive)) {
-    if (d.kind !== 'source' && !p.links.some((l) => l[1] === d.id)) issue([d.id], '尚未连接上游供料');
-    if (d.kind !== 'sink' && !p.links.some((l) => l[0] === d.id)) issue([d.id], '尚未连接下游出料');
+    if (d.kind !== 'source' && !links.some((l) => l[1] === d.id)) issue([d.id], '尚未连接上游供料');
+    if (d.kind !== 'sink' && !links.some((l) => l[0] === d.id)) issue([d.id], '尚未连接下游出料');
+    if (d.palletCount && !p.circuits?.some((c) => c.kind === 'pallet' && c.stops.at(-1) === d.id))
+      issue([d.id], '启用了周转托盘，尚未配置通回供给站的空盘回路');
   }
   const nodes = p.devices.filter(productive);
+  if (p.circuits?.length) {
+    // Circuit-only links may carry a defective part or an empty tray, never a fresh order.
+    const reachable = new Set(nodes.filter((d) => d.kind === 'sink').map((d) => d.id));
+    const incoming = new Map<string, string[]>();
+    for (const [a, b] of p.links) {
+      const next = incoming.get(b) ?? [];
+      next.push(a);
+      incoming.set(b, next);
+    }
+    const work = [...reachable];
+    while (work.length)
+      for (const id of incoming.get(work.pop()!) ?? []) {
+        if (!reachable.has(id)) {
+          reachable.add(id);
+          work.push(id);
+        }
+      }
+    for (const d of nodes)
+      if (d.kind === 'source' && !reachable.has(d.id)) issue([d.id], '合格件的正向工艺尚未连到成品出口');
+  }
   for (const direction of ['source', 'sink'] as const) {
     const paths = new Map<string, string[]>();
-    for (const [a, b] of p.links) {
+    for (const [a, b] of links) {
       const [from, to] = direction === 'source' ? [a, b] : [b, a];
       const next = paths.get(from) ?? [];
       next.push(to);
