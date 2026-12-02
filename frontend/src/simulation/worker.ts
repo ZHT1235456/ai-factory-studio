@@ -15,13 +15,14 @@ import {
   compareDispatch,
   controlledTick,
   enableDispatch,
+  forecastLimits,
   observation,
   windowClock,
   type WindowClock,
 } from '../../../simulation-core/dispatch';
 interface Frame {
   s: Snapshot;
-  plan: OrderPlan;
+  plan: OrderPlan & Pick<Project, 'autoDispatch'>;
   observation: number[];
   previous: number[];
   anchor: number[];
@@ -36,6 +37,7 @@ let sim: Factory,
   last = performance.now(),
   fraction = 0,
   frames: Frame[] = [],
+  prefix: Frame[] = [],
   cursor = 0,
   clock: WindowClock,
   weights: Weights = baseWeights;
@@ -43,23 +45,30 @@ let override: { name: string; weights: Weights } | undefined;
 function frame(): Frame {
   return {
     s: sim.get_state(),
-    plan: { order: sim.p.order, orders: sim.p.orders },
-    observation: observation(sim, weights),
+    plan: { order: sim.p.order, orders: sim.p.orders, autoDispatch: sim.p.autoDispatch },
+    observation: sim.loopObservation(),
     previous: [...clock.previous],
     anchor: [...clock.anchor],
   };
 }
 function rollingObservation(index: number) {
-  const current = frames[index],
-    start = frames[Math.max(0, index - WINDOW)];
-  const obs = [...current.observation];
-  if (current.s.t >= WINDOW && current.s.t - start.s.t < WINDOW) return obs;
+  const at = (i: number) => i >= 0 ? frames[i] : prefix[Math.max(0, prefix.length + i)] ?? frames[0];
+  const current = at(index), start = at(index - WINDOW);
+  const obs = current.observation.slice(0, weights.features);
   obs[8] = current.s.good - start.s.good;
   obs[9] = current.s.energy - start.s.energy;
   obs[10] = current.s.scrap - start.s.scrap;
   return obs;
 }
-function publish(orderUpdate?: { plan: OrderPlan; request?: number }) {
+function restartFrames(carryHistory: boolean) {
+  prefix = carryHistory ? [...prefix, ...frames.slice(0, cursor)].slice(-2 * WINDOW) : [];
+  frames = [frame()];
+  cursor = 0;
+}
+function modelName() {
+  return override?.name ?? (weights.features === 26 ? 'circulation-v4-cpu' : 'topology-v3-cpu');
+}
+function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
   if (!sim) return;
   let upcoming: Snapshot | null = null;
   if (playing || fraction > 0) {
@@ -68,6 +77,7 @@ function publish(orderUpdate?: { plan: OrderPlan; request?: number }) {
     upcoming = preview.state;
   }
   const sample = frames.filter((_, i) => i % 3 === 0);
+  const current = rollingObservation(cursor), previous = rollingObservation(cursor - WINDOW);
   const lanes = Object.fromEntries(
     sim.nodes
       .filter((d) => ['cnc', 'robot', 'agv', 'inspection'].includes(d.kind))
@@ -87,23 +97,30 @@ function publish(orderUpdate?: { plan: OrderPlan; request?: number }) {
     orderUpdate,
     speed,
     times: frames.map((f) => f.s.t),
-    observations: observation(sim, weights),
+    observations: current,
     loopObservation: sim.loopObservation(),
-    modelName: override?.name ?? (weights.features === 26 ? 'circulation-v4-cpu' : 'topology-v3-cpu'),
+    modelName: modelName(),
     outlook:
       weights && frames.length && sim.nodes.length
         ? rollout(
             weights,
-            rollingObservation(Math.max(0, cursor - WINDOW)),
-            rollingObservation(cursor),
+            previous,
+            current,
             Array(4).fill(sim.state.action),
             context,
+            forecastLimits(sim, 4),
           )
         : null,
-    previous: clock.previous,
+    previous,
     lanes,
     series: sample.map((f) => [f.s.t, f.s.created - f.s.good - f.s.scrap, f.s.good, f.s.energy]),
   });
+}
+function recordIntervention() {
+  if (cursor < frames.length - 1 && JSON.stringify(frames[cursor].s) !== JSON.stringify(sim.state))
+    frames.length = cursor + 1;
+  frames[cursor] = frame();
+  publish();
 }
 function step() {
   if (sim.settled()) {
@@ -113,7 +130,10 @@ function step() {
   if (cursor < frames.length - 1) frames.splice(cursor + 1);
   controlledTick(sim, weights, context, clock);
   frames.push(frame());
-  if (frames.length > 481) frames.shift();
+  if (frames.length > 481) {
+    prefix.push(frames.shift()!);
+    if (prefix.length > 2 * WINDOW) prefix.shift();
+  }
   cursor = frames.length - 1;
   if (sim.settled()) playing = false;
 }
@@ -169,8 +189,13 @@ function load(p: Project, keep = false) {
     }
   }
   if (!carried) clock = windowClock(sim, weights);
-  frames = [frame()];
-  cursor = 0;
+  // A new name or finish changes how existing frames look, but every simulated operation is the same.
+  const processSettings = (project: Project) => JSON.stringify([
+    project.seed, project.order, project.orders, project.autoDispatch, project.links, project.circuits,
+    project.devices.map(({ name, group, color, material, ...device }) => device),
+  ]);
+  if (carried && processSettings(old.p) === processSettings(sim.p)) frames[cursor] = frame();
+  else restartFrames(carried);
   publish();
 }
 self.onmessage = (e) => {
@@ -188,7 +213,7 @@ self.onmessage = (e) => {
         const oldOrders = sim.p.orders;
         sim.reviseOrders(m.orders, firstIssue);
         orderConfirmed ||= firstIssue;
-        const plan = { order: sim.p.order, orders: sim.p.orders };
+        const plan = { order: sim.p.order, orders: sim.p.orders, autoDispatch: sim.p.autoDispatch };
         Object.assign(preview.p, plan);
         if (sim.state.t === 0) clock = windowClock(sim, weights);
         if (oldOrders !== sim.p.orders && cursor < frames.length - 1) frames.splice(cursor + 1);
@@ -234,7 +259,8 @@ self.onmessage = (e) => {
         fraction = 0;
         cursor = idx;
         const plan = frames[idx].plan;
-        const changedPlan = sim.p.orders !== plan.orders || sim.p.order !== plan.order;
+        const changedPlan = sim.p.orders !== plan.orders || sim.p.order !== plan.order ||
+          sim.p.autoDispatch !== plan.autoDispatch;
         Object.assign(sim.p, plan);
         Object.assign(preview.p, plan);
         sim.set_state(frames[idx].s);
@@ -245,28 +271,24 @@ self.onmessage = (e) => {
       case 'fault':
       case 'repair':
         sim[m.type as 'fault' | 'repair'](m.id);
-        frames[cursor] = frame();
-        publish();
+        recordIntervention();
         break;
       case 'action':
         enableDispatch(sim, false);
         sim.p.autoDispatch = false;
         sim.state.action = m.action;
-        frames[cursor] = frame();
-        publish();
+        recordIntervention();
         break;
       case 'auto':
         enableDispatch(sim, !!m.enabled);
         sim.p.autoDispatch = !!m.enabled;
-        frames[cursor] = frame();
-        publish();
+        recordIntervention();
         break;
       case 'stopStation':
       case 'inspectNext':
         if (m.type === 'stopStation') sim.setStopped(m.id, !!m.stopped);
         else sim.inspectNext(m.id, m.outcome);
-        frames[cursor] = frame();
-        publish();
+        recordIntervention();
         break;
       case 'compareDispatch': {
         playing = false;
@@ -281,10 +303,10 @@ self.onmessage = (e) => {
       case 'weights':
         weights = m.weights;
         override = { name: m.name, weights };
-        clock = windowClock(sim, weights);
+        // A checkpoint switch can happen halfway through a window. Its origin counters remain valid.
+        clock.previous = rollingObservation(cursor - (sim.state.t ? (sim.state.t - 1) % WINDOW + 1 : 0));
         if (sim.state.dispatch) delete sim.state.dispatch.current;
-        frames = [frame()];
-        cursor = 0;
+        restartFrames(true);
         publish();
         break;
       case 'future': {
@@ -294,7 +316,8 @@ self.onmessage = (e) => {
         publish();
         const start = performance.now(),
           x = rollingObservation(cursor),
-          previous = rollingObservation(Math.max(0, cursor - WINDOW)),
+          previous = rollingObservation(cursor - WINDOW),
+          limits = forecastLimits(sim, m.horizon),
           strategies: { name: string; actions: Action[] }[] = [
             { name: '当前设置', actions: Array(m.horizon).fill(sim.state.action) },
             { name: '候选策略', actions: Array(m.horizon).fill(m.action) },
@@ -302,16 +325,21 @@ self.onmessage = (e) => {
         if (m.plan)
           strategies.push({
             name: 'CEM 推荐',
-            actions: cem(weights, previous, x, sim.p.seed + sim.state.t, m.horizon, 36, 4, context).actions,
+            actions: cem(weights, previous, x, sim.p.seed + sim.state.t, m.horizon, 36, 4, context, limits).actions,
           });
         const branches = strategies.map((s) => {
           const now = performance.now();
-          const pred = rollout(weights!, previous, x, s.actions, context);
+          const pred = rollout(weights, previous, x, s.actions, context, limits);
           const inference = performance.now() - now;
           const fork = new Factory(sim.p, sim.get_state(), sim.layout);
           const truth = s.actions.map((a) => {
-            fork.step(a);
-            return observation(fork, weights);
+            const before = [fork.state.good, fork.state.energy, fork.state.scrap];
+            for (let i = 0; i < WINDOW && !fork.settled(); i++) fork.tick(a);
+            const row = observation(fork, weights);
+            row[8] = fork.state.good - before[0];
+            row[9] = fork.state.energy - before[1];
+            row[10] = fork.state.scrap - before[2];
+            return row;
           });
           return {
             ...s,
@@ -329,6 +357,16 @@ self.onmessage = (e) => {
           branches,
           latency: performance.now() - start,
           timestamp: sim.state.t,
+          forecastEpoch: m.forecastEpoch,
+          remote: m.remoteRequest ? {
+            request: m.remoteRequest,
+            run: modelName(),
+            history: previous,
+            observation: x,
+            actions: branches.at(-1)!.actions,
+            layout_context: context,
+            limits,
+          } : undefined,
           uncertainty: weights.uncertainty[8],
         });
         break;

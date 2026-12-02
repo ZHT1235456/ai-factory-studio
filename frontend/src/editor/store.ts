@@ -82,6 +82,7 @@ export interface State {
 }
 export const worker = new Worker(new URL('../simulation/worker.ts', import.meta.url), { type: 'module' });
 let revision = 0;
+let forecastEpoch = 0;
 let orderRequest = 0;
 let pendingOrders: { id: number; history?: 'undo' | 'redo' } | undefined;
 export function openOrders(intent?: OrderIntent) {
@@ -103,6 +104,11 @@ export function send(type: string, props: Record<string, unknown> = {}) {
     openOrders(type === 'step' ? 'step' : 'run');
     return;
   }
+  if (['load', 'reset', 'seek', 'step', 'play', 'reviseOrders', 'fault', 'repair', 'auto', 'action',
+    'stopStation', 'inspectNext', 'weights'].includes(type)) {
+    forecastEpoch++;
+    if (get().branches.length) set({ branches: [] });
+  }
   if (type === 'auto' || type === 'action') {
     const enabled = type === 'auto' && !!props.enabled;
     const p = get().p;
@@ -119,6 +125,12 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       layoutContext: [],
       sim: null,
       metrics: null,
+      times: [],
+      lanes: {},
+      series: [],
+      obs: [],
+      loopObservation: [],
+      previous: [],
       comparison: null,
       comparing: false,
       playing: false,
@@ -128,7 +140,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       orderError: '',
     });
   }
-  worker.postMessage({ type, revision, ...props });
+  worker.postMessage({ type, revision, forecastEpoch, ...props });
 }
 const initial = machineTendingDemo();
 export const useStudio = create<State>(() => ({
@@ -262,18 +274,18 @@ function newId(p: Project, k: Kind) {
 }
 export function add(kind: Kind, x = 0, z = 2) {
   let id = '';
-  change((p) => {
+  const added = change((p) => {
     id = newId(p, kind);
     const d = device(kind, id, x, z);
     if (get().ports) snapInput(p, d, [id]);
     p.devices.push(d);
   });
-  set({ selected: [id] });
+  if (added) set({ selected: [id] });
 }
 export function duplicate() {
   const s = get();
   const ids: string[] = [];
-  change((p) => {
+  const duplicated = change((p) => {
     const map = new Map<string, string>();
     for (const id of s.selected) {
       const d = p.devices.find((o) => o.id === id);
@@ -288,8 +300,13 @@ export function duplicate() {
       .filter(([a, b]) => map.has(a) && map.has(b))
       .map(([a, b]) => [map.get(a)!, map.get(b)!] as [string, string]);
     p.links.push(...e);
+    for (const c of s.p.circuits ?? []) {
+      if (!c.stops.every((id) => map.has(id))) continue;
+      const stops = c.stops.map((id) => map.get(id)!);
+      p.circuits!.push(c.kind === 'rework' ? { ...c, stops, station: map.get(c.station)! } : { ...c, stops });
+    }
   });
-  set({ selected: ids });
+  if (duplicated) set({ selected: ids });
 }
 export function removeSelected() {
   const ids = get().selected;
@@ -319,9 +336,10 @@ export function pick(id: string, multi = false) {
       : [id],
   });
 }
-function syncOrderPlan(plan: OrderPlan, request?: number): Partial<State> {
+function syncOrderPlan(plan: OrderPlan & Pick<Project, 'autoDispatch'>, request?: number): Partial<State> {
   const s = get();
-  const changed = s.p.order !== plan.order || JSON.stringify(s.p.orders) !== JSON.stringify(plan.orders);
+  const changed = s.p.order !== plan.order || s.p.autoDispatch !== plan.autoDispatch ||
+    JSON.stringify(s.p.orders) !== JSON.stringify(plan.orders);
   const patch: Partial<State> = changed
     ? { p: { ...s.p, ...plan }, dirty: true, branches: [], comparison: null }
     : {};
@@ -366,6 +384,7 @@ worker.onmessage = (e) => {
       modelName: m.modelName,
       outlook: m.outlook,
       previous: m.previous,
+      ...(get().branches.length && get().forecastTime !== m.state.t ? { branches: [] } : {}),
       ...(m.orderUpdate ? syncOrderPlan(m.orderUpdate.plan, m.orderUpdate.request) : {}),
     });
   if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
@@ -378,7 +397,7 @@ worker.onmessage = (e) => {
     set({ comparing: false });
     notify(m.message);
   }
-  if (m.type === 'future')
+  if (m.type === 'future' && m.forecastEpoch === forecastEpoch)
     set({
       branches: m.branches,
       latency: m.latency,

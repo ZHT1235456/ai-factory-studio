@@ -2,6 +2,8 @@ import { armPlan, parkedArm, keyOfPlan, type ArmPlan } from './armMotion';
 import {
   armEnvelopes,
   carrierRadius,
+  conveyorDistances,
+  conveyorFits,
   distance,
   envelopes,
   overlap,
@@ -27,6 +29,7 @@ export interface Layout {
   issues: LayoutIssue[];
   obstructed: string[];
   workStops: Record<string, WorkStops>;
+  beltDistances: Record<string, number[]>;
 }
 export const edgeKey = (a: string, b: string) => JSON.stringify([a, b]);
 export const horizontalTolerance = 0.08;
@@ -65,7 +68,15 @@ export function fitInterface(a: Device, b: Device, routes: Record<string, Point[
   return { exit: out, entry };
 }
 export function compileLayout(p: Project): Layout {
-  const layout: Layout = { routes: {}, plans: {}, edges: {}, issues: [], obstructed: [], workStops: {} };
+  const layout: Layout = {
+    routes: {},
+    plans: {},
+    edges: {},
+    issues: [],
+    obstructed: [],
+    workStops: {},
+    beltDistances: {},
+  };
   const links = transportLinks(p);
   const returns = new Set<string>(),
     circuitArms = new Set<string>();
@@ -118,12 +129,12 @@ export function compileLayout(p: Project): Layout {
   }
   for (let i = 0; i < bodies.length; i++) {
     const { d, boxes } = bodies[i];
-    if (
-      d.kind === 'conveyor' &&
-      ((d.depth * d.scale * 0.86) / 0.9 < 0.22 || distance(support(d, 0), support(d, 1)) < 0.22)
-    ) {
-      blocked.add(d.id);
-      issue([d.id], '输送面尺寸小于标准工件及侧向间隙');
+    if (d.kind === 'conveyor') {
+      layout.beltDistances[d.id] = conveyorDistances(d, layout.workStops[d.id]);
+      if (!conveyorFits(d, false)) {
+        blocked.add(d.id);
+        issue([d.id], '输送面尺寸小于标准工件及侧向间隙');
+      }
     }
     if (d.kind === 'agv') {
       layout.routes[d.id] = planRoute(p, d);

@@ -329,7 +329,7 @@ export function Circulation() {
                       <td key={String(r.automatic)}>
                         {
                           [
-                            r.settled ? '已收工' : r.good === r.target ? '已交付，待回盘' : '到时未完成',
+                            r.settled ? '已收工' : r.good === r.target ? '已交付，等待回送或设备归位' : '到时未完成',
                             r.delivery === null ? '—' : r.delivery + ' 秒',
                             r.created + ' / ' + r.good + ' / ' + r.scrap,
                             r.reworks,

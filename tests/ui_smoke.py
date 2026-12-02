@@ -9,6 +9,94 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def replay_controls(page):
+    button = lambda name: page.get_by_role('button', name=name, exact=True)
+    switch = page.get_by_role('switch', name='自动调度')
+    slider = page.get_by_role('slider', name='仿真回放时间')
+    clock = page.locator('.terminal-head > code')
+    button('重置仿真').click()
+    if not switch.is_checked():
+        switch.click()
+        expect(switch).to_be_checked()
+    button('单步运行').click()
+    button('下达并单步').click()
+    expect(clock).to_have_text('00:00:01')
+    button('单步运行').click()
+    expect(clock).to_have_text('00:00:02')
+    switch.click()
+    expect(switch).not_to_be_checked()
+    button('单步运行').click()
+    expect(clock).to_have_text('00:00:03')
+
+    page.locator('.project-button').click()
+    name = page.get_by_label('项目名称', exact=True)
+    name.fill(name.input_value() + ' · 回放')
+    name.press('Tab')
+    button('关闭对话框').click()
+    expect(clock).to_have_text('00:00:03')
+    expect(switch).to_be_enabled()
+    expect(slider).to_have_attribute('min', '0')
+    expect(slider).to_have_attribute('max', '3')
+
+    for key, stamp, enabled in [('Home', '00:00:00', True), ('End', '00:00:03', False)]:
+        slider.press(key)
+        expect(clock).to_have_text(stamp)
+        if enabled:
+            expect(switch).to_be_checked()
+        else:
+            expect(switch).not_to_be_checked()
+        with page.expect_download() as saved:
+            button('保存项目 Ctrl+S').click()
+        project = json.loads(Path(saved.value.path()).read_text(encoding='utf8'))
+        assert project.get('autoDispatch', False) == enabled, '保存的调度方式与回放画面不符'
+
+    slider.press('Home')
+    slider.press('ArrowRight')
+    expect(clock).to_have_text('00:00:01')
+    button('注入故障').click()
+    expect(button('立即维修')).to_be_visible()
+    expect(slider).to_have_attribute('max', '1')
+    slider.press('End')
+    expect(clock).to_have_text('00:00:01')
+    button('单步运行').click()
+    expect(clock).to_have_text('00:00:02')
+    expect(button('立即维修')).to_be_visible()
+    button('立即维修').click()
+    expect(button('注入故障')).to_be_visible()
+    button('人工停机').click()
+    expect(button('恢复设备')).to_be_visible()
+    button('注入故障').click()
+    button('立即维修').click()
+    expect(button('注入故障')).to_be_visible()
+    expect(button('恢复设备')).to_be_visible()
+    button('恢复设备').click()
+
+
+def recover_unsaved_project(page):
+    button = lambda name: page.get_by_role('button', name=name, exact=True)
+    current, previous = '当前未保存的产线', '恢复文件中的产线'
+    page.locator('.project-button').click()
+    field = page.get_by_label('项目名称', exact=True)
+    field.fill(current)
+    field.press('Tab')
+    button('关闭对话框').click()
+    key = 'factory-studio-recovery-v1'
+    page.wait_for_function('([k,n]) => JSON.parse(localStorage.getItem(k))?.p.name === n', arg=[key,current])
+    # Supply an older intact recovery record, as can occur between an edit and its autosave.
+    page.evaluate('([k,n]) => {const d=JSON.parse(localStorage.getItem(k)); d.p.name=n; localStorage.setItem(k, JSON.stringify(d));}', [key,previous])
+    button('工作台设置').click()
+    button('恢复自动保存').click()
+    button('取消').click()
+    expect(page.get_by_role('heading', level=1)).to_have_text(current)
+    button('工作台设置').click()
+    button('恢复自动保存').click()
+    with page.expect_download() as saved:
+        button('保存并继续').click()
+    assert json.loads(Path(saved.value.path()).read_text(encoding='utf8'))['name'] == current
+    expect(page.get_by_role('heading', level=1)).to_have_text(previous)
+    page.wait_for_function('([k,n]) => JSON.parse(localStorage.getItem(k))?.p.name === n', arg=[key,previous])
+
+
 def order_workflow(page, out):
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     dialog = page.get_by_role("dialog", name="生产工单")
@@ -76,6 +164,8 @@ def order_workflow(page, out):
     button("运行仿真").click()
     button("追加工单").wait_for(timeout=65000)
     assert "15 / 15" in summary.inner_text()
+    expect(page.locator('.live-windows span')).to_have_text(['0.0'] * 4)
+    page.screenshot(path=str(out / 'completed-order.png'))
     button("追加工单").click()
     button("添加工单").click()
     button("追加并开工").click()
@@ -309,6 +399,7 @@ def smoke():
         page.wait_for_function(
             "document.querySelector('.project-button')?.textContent.includes('双臂接力装配线')"
         )
+        page.wait_for_function("() => {const d = JSON.parse(localStorage.getItem('factory-studio-recovery-v1')); return d && !d.dirty && d.p.name.includes('双臂接力装配线')}")
         button("运行未来推演").click()
         page.get_by_text("候选策略", exact=True).wait_for()
         checks.append(
@@ -333,6 +424,12 @@ def smoke():
         order_workflow(page, out)
         checks.extend(["first-run confirmation and cancellation", "live edits, rush order and in-flight minimum",
                        "paused edits, undo, redo and revision-aware replay", "settlement, additional batch and reset"])
+        checks.append('all four live shipment forecasts reach zero at settlement')
+        button('仿真工作台').click()
+        replay_controls(page)
+        checks.append('replayed dispatch mode survives saving and historical fault injection forks the timeline')
+        recover_unsaved_project(page)
+        checks.append('opening a project replaces its recovery record; recovery can cancel or save pending edits')
         browser.close()
     http.shutdown()
     (out / "ui-tests.json").write_text(

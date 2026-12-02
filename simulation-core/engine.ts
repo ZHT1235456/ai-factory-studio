@@ -15,7 +15,18 @@ import {
 import { atDistance, length, carrierBox } from './route';
 import { compileLayout, edgeKey, type Layout } from './layout';
 import { keyOfPlan, type ArmPlan } from './armMotion';
-import { clamp01, cncGuardObstruction, distance, overlap, partRadius, support, type XYZ } from './geometry';
+import {
+  assemblyObstruction,
+  clamp01,
+  cncGuardObstruction,
+  conveyorFits,
+  conveyorPoint,
+  distance,
+  overlap,
+  partRadius,
+  support,
+  type XYZ,
+} from './geometry';
 import { carrierPosition, loadEnd, unloadStart } from './carrier';
 import type { DispatchState } from './dispatch';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
@@ -39,6 +50,7 @@ export interface Part {
   nextStops?: string[];
   reworkStation?: string;
   reworkPasses?: number;
+  reworkByInspection?: Record<string, number>;
 }
 export interface Unit {
   mode: Mode;
@@ -154,7 +166,7 @@ export class Factory {
   private readonly trayHome = new Map<number, string>();
   private readonly returnRoutes = new Map<string, string[]>();
   private readonly reworkRoutes = new Map<string, Extract<Circuit, { kind: 'rework' }>>();
-  private readonly beltLengths = new Map<string, number>();
+  private readonly narrowBelts = new Set<string>();
   private readonly arms: Device[];
   private readonly carriers: Device[];
   private roadThisTick: ReturnType<typeof carrierBox>[] = [];
@@ -197,20 +209,12 @@ export class Factory {
           .filter((x): x is Device => !!x),
       );
       this.byId.set(d.id, d);
+      if (d.kind === 'conveyor' && !conveyorFits(d, true)) this.narrowBelts.add(d.id);
       if (d.kind === 'robot')
         this.armPlans.set(
           d.id,
           Object.values(this.layout.plans).filter((p) => p.robot === d.id),
         );
-      if (d.kind === 'conveyor') {
-        let total = 0;
-        const stops = this.layout.workStops[d.id];
-        const start = stops?.inlet ?? 0,
-          end = stops?.outlet ?? 1;
-        const at = (i: number) => support(d, start + ((end - start) * i) / 16);
-        for (let i = 1; i <= 16; i++) total += distance(at(i - 1), at(i));
-        this.beltLengths.set(d.id, total);
-      }
     }
     this.state = {
       t: 0,
@@ -259,6 +263,7 @@ export class Factory {
     this.state = copy(s);
     try {
       this.restoreOrderCounts();
+      this.restoreReworkCounts();
       this.check();
     } catch (e) {
       this.state = prior;
@@ -302,6 +307,37 @@ export class Factory {
     }
     s.delivered = accepted;
     s.rejected = rejected;
+  }
+  private restoreReworkCounts() {
+    if (!this.state.reworks) return;
+    const legacy = new Map<number, { part: Part; returningTo?: string }>();
+    const [only] = this.reworkRoutes.keys();
+    for (const [id, u] of Object.entries(this.state.units)) {
+      for (const part of u.active ? [...u.queue, u.active] : u.queue) {
+        if (!part.reworkPasses || part.reworkByInspection) continue;
+        if (this.reworkRoutes.size === 1)
+          part.reworkByInspection = { ['inspection-' + only]: part.reworkPasses };
+        else {
+          part.reworkByInspection = {};
+          const returningTo = part.reworkStation ? (part.nextStops?.at(-1) ?? id) : undefined;
+          legacy.set(part.id, { part, returningTo });
+        }
+      }
+    }
+    if (!legacy.size) return;
+    for (const e of this.state.events) {
+      const match = /^工件 #(\d+) 待返修 → /.exec(e.message);
+      const part = match && legacy.get(Number(match[1]))?.part;
+      if (!part || !this.reworkRoutes.has(e.id)) continue;
+      const counts = part.reworkByInspection!,
+        key = 'inspection-' + e.id;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    for (const { part, returningTo } of legacy.values()) {
+      const counts = part.reworkByInspection!;
+      if (returningTo && this.reworkRoutes.has(returningTo) && !Object.keys(counts).length)
+        counts['inspection-' + returningTo] = 1;
+    }
   }
   private uniform() {
     this.state.rng = rng(this.state.rng);
@@ -391,6 +427,7 @@ export class Factory {
     if (
       s.t < (s.nextRelease[d.id] ?? 0) ||
       s.created - s.scrap >= this.p.order ||
+      this.reserved(d.id) ||
       u.queue.length + Number(!!u.active) >= d.capacity
     )
       return;
@@ -400,7 +437,15 @@ export class Factory {
       pool &&
       this.nodes.some((station) => {
         const other = s.units[station.id];
-        return other.active?.reworkStation && other.active.nextStops?.[0] === d.id && !other.remaining;
+        return (
+          other.active?.reworkStation &&
+          other.active.nextStops?.[0] === d.id &&
+          !other.remaining &&
+          !other.stopped &&
+          !other.repair &&
+          !this.reserved(station.id) &&
+          !!this.layout.edges[edgeKey(station.id, d.id)]
+        );
       })
     )
       return;
@@ -475,11 +520,27 @@ export class Factory {
     const count = u.queue.length + Number(!!u.active);
     if (count >= d.capacity) return false;
     if (d.kind !== 'conveyor') return count === 0;
+    if (part.tray && this.narrowBelts.has(d.id)) return false;
     const tail = u.queue.at(-1) ?? u.active;
-    return !tail || (tail.belt ?? 0) >= this.spacing(d);
+    return !tail || this.followLimit(d, tail.belt ?? 0) >= 0;
   }
-  private spacing(d: Device) {
-    return Math.min(1, (2 * partRadius + 0.12) / this.beltLengths.get(d.id)!);
+  private followLimit(d: Device, head: number) {
+    const gap = 2 * partRadius + 0.12;
+    const distances = this.layout.beltDistances[d.id];
+    const limit = head - gap / distances.at(-1)!;
+    if (limit < 0 || d.section !== '转弯') return limit;
+    const at = (f: number) => conveyorPoint(d, f, this.layout.workStops[d.id], distances);
+    const front = at(head);
+    // At a tight corner the straight-line clearance is shorter than the distance along the rollers.
+    if (distance(at(0), front) < gap) return -1;
+    let lo = 0;
+    let hi = limit;
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) / 2;
+      if (distance(at(mid), front) >= gap) lo = mid;
+      else hi = mid;
+    }
+    return lo;
   }
   private arrive(p: Part, id: string) {
     if (!p.nextStops) return;
@@ -684,13 +745,16 @@ export class Factory {
         u.active.reworkStation !== d.id;
       const base =
         (d.kind === 'source' || passThrough ? 2 : d.cycle) * factor * (0.94 + 0.12 * this.uniform());
-      if (u.active.reworkStation === d.id)
-        this.log(d.id, 'process', '精修工件 #' + u.active.id + ' · 第 ' + u.active.reworkPasses + ' 次');
+      if (u.active.reworkStation === d.id) {
+        const key = 'inspection-' + u.active.nextStops?.at(-1);
+        const pass = u.active.reworkByInspection?.[key] ?? u.active.reworkPasses;
+        this.log(d.id, 'process', '精修工件 #' + u.active.id + ' · 第 ' + pass + ' 次');
+      }
       const minimum =
         d.kind === 'cnc'
           ? Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25))
           : d.kind === 'conveyor'
-            ? Math.ceil(this.beltLengths.get(d.id)! / 2)
+            ? Math.ceil(this.layout.beltDistances[d.id].at(-1)! / 2)
             : 2;
       u.duration = Math.max(minimum, 2, Math.ceil(travel + base));
       u.remaining = u.duration * (1 - (u.active.belt ?? 0));
@@ -712,16 +776,23 @@ export class Factory {
       return;
     }
     if (d.kind === 'conveyor') {
+      if (this.narrowBelts.has(d.id) && (u.active.tray || u.queue.some((p) => p.tray))) {
+        this.hold(d, u, '输送面过窄，托盘停止前进');
+        return;
+      }
       let bound = 1;
-      for (const item of [u.active, ...u.queue]) {
+      const items = [u.active, ...u.queue];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
         item.belt = Math.max(item.belt ?? 0, Math.min(bound, (item.belt ?? 0) + 1 / u.duration));
         if (item.belt > 1 - 1e-8) item.belt = 1;
-        bound = Math.max(0, item.belt - this.spacing(d));
+        if (i + 1 < items.length) bound = Math.max(0, this.followLimit(d, item.belt));
       }
       u.remaining = u.duration * (1 - u.active.belt!);
     } else if (u.remaining > 0) {
-      if (d.kind === 'cnc' && u.remaining === u.duration) {
-        const obstruction = cncGuardObstruction(d, u.active.id > 0, !!u.active.tray);
+      if ((d.kind === 'cnc' || d.kind === 'assembly') && u.remaining === u.duration) {
+        const check = d.kind === 'cnc' ? cncGuardObstruction : assemblyObstruction;
+        const obstruction = check(d, u.active.id > 0, !!u.active.tray);
         if (obstruction) {
           this.hold(d, u, obstruction);
           return;
@@ -802,15 +873,22 @@ export class Factory {
       }
       if (failed) {
         const c = this.reworkRoutes.get(d.id);
+        const key = 'inspection-' + d.id;
+        const counts = part.reworkByInspection ?? {};
+        const passes = counts[key] ?? 0;
+        // Old event histories could be truncated. Keep their unassigned attempts against the old limit.
+        const total = part.reworkPasses ?? 0;
+        const unassigned = total - Object.values(counts).reduce((sum, count) => sum + count, 0);
         if (
           c &&
-          (part.reworkPasses ?? 0) < c.limit &&
+          passes + unassigned < c.limit &&
           forced !== 'scrap' &&
           (forced === 'rework' || this.uniform() < c.recoverable)
         ) {
           part.nextStops = c.stops.slice(1);
           part.reworkStation = c.station;
-          part.reworkPasses = (part.reworkPasses ?? 0) + 1;
+          part.reworkPasses = total + 1;
+          (part.reworkByInspection ??= {})[key] = passes + 1;
           s.reworks = (s.reworks ?? 0) + 1;
           this.log(d.id, 'warning', '工件 #' + part.id + ' 待返修 → ' + c.station);
         } else {
@@ -846,11 +924,22 @@ export class Factory {
       );
     });
     if (!choices.length) {
-      const byArm = outputs.some((o) => this.armPlans.get(o.id)?.some((p) => p.from === d.id));
+      const armTargets = outputs.flatMap((o) =>
+        (this.armPlans.get(o.id) ?? [])
+          .filter((p) => p.from === d.id && this.permits(part, o.id, p.to, 1))
+          .map((p) => p.to),
+      );
+      if (part.tray) {
+        const targets = outputs.filter((o) => o.kind !== 'robot').map((o) => o.id).concat(armTargets);
+        if (targets.length && targets.every((id) => this.narrowBelts.has(id))) {
+          this.hold(d, u, targets.join('、') + ' 输送面过窄，托盘留在上游');
+          return;
+        }
+      }
       this.hold(
         d,
         u,
-        byArm
+        armTargets.length
           ? d.robotTended
             ? '精加工完成，等待机械臂卸料'
             : '等待机械臂与下游工位就绪'
@@ -916,10 +1005,9 @@ export class Factory {
   settled() {
     return (
       this.state.good >= this.p.order &&
-      (!this.trayHome.size ||
-        (Object.values(this.state.trayPools ?? {}).reduce((n, pool) => n + pool.length, 0) ===
-          this.trayHome.size &&
-          !this.carriers.some((d) => this.state.units[d.id].returnLeft)))
+      !this.carriers.some((d) => this.state.units[d.id].returnLeft) &&
+      !this.arms.some((d) => this.state.units[d.id].job) &&
+      Object.values(this.state.trayPools ?? {}).reduce((n, pool) => n + pool.length, 0) === this.trayHome.size
     );
   }
   step(action: Action = this.state.action, n = WINDOW) {

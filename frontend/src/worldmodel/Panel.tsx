@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrainCircuit, GitBranch, Server, Cpu, Check, ArrowUpRight } from 'lucide-react';
-import { useStudio, get, set, send, notify } from '../editor/store';
+import { useStudio, get, set, send, notify, worker, type Branch } from '../editor/store';
 import { useLab, request } from './client';
+import { remoteForecast } from './remoteForecast';
 import { Button } from '../editor/widgets';
 import { Chart } from '../visualization/Chart';
 import type { Action } from '../../../simulation-core/engine';
+let nextRemoteRequest = 0;
 export function ModelPanel() {
   const mode = useStudio((s) => s.mode),
     branches = useStudio((s) => s.branches),
@@ -18,32 +20,62 @@ export function ModelPanel() {
   const [a, A] = useState<Action>([0.7, 0.75, 0.65]),
     [h, H] = useState(4),
     [remote, where] = useState(false),
-    [remoteResult, R] = useState<{ good: number; ms: number; name: string } | null>(null);
-  const calc = async () => {
-    const s = get();
-    send('future', { action: a, horizon: h, plan: mode === 'AI 规划' });
-    R(null);
-    if (remote && lab.connected && compatibleRemote) {
+    [remoteResult, R] = useState<{ good: number; ms: number; name: string; branches: Branch[] } | null>(null);
+  const pending = useRef(0);
+  const inflight = useRef<AbortController | null>(null);
+  const recommendation = branches.find((b) => b.name === 'CEM 推荐');
+  useEffect(() => {
+    const onFuture = async (event: MessageEvent) => {
+      const result = event.data,
+        input = result.remote;
+      if (result.type !== 'future' || !input || input.request !== pending.current) return;
+      const current = () =>
+        get().branches === result.branches &&
+        pending.current === input.request &&
+        useLab.getState().connected &&
+        useLab.getState().model === input.run;
+      if (!current()) return;
+      const controller = new AbortController();
+      inflight.current = controller;
+      const cancelObsolete = () => {
+        if (!current()) controller.abort();
+      };
+      const offStudio = useStudio.subscribe(cancelObsolete),
+        offLab = useLab.subscribe(cancelObsolete);
       try {
-        const r = await request('/v1/predict', {
-          run: lab.model,
-          history: s.previous,
-          observation: s.obs,
-          layout_context: s.layoutContext,
-          actions: Array(h).fill(a),
-          plan: mode === 'AI 规划',
-          seed: s.p.seed,
-        });
-        if (get().p !== s.p || useLab.getState().model !== lab.model) return;
+        const { request: _request, ...body } = input;
+        const r = await remoteForecast(
+          body,
+          (v) => request('/v1/predict', v, controller.signal),
+          controller.signal,
+        );
+        if (!current()) return;
         R({
           good: r.pred.reduce((v: number, o: number[]) => v + o[8], 0),
           ms: r.latency_ms,
           name: r.model,
+          branches: result.branches,
         });
       } catch (e) {
-        notify(String(e));
+        if (current() && !controller.signal.aborted) notify(String(e));
+      } finally {
+        offStudio();
+        offLab();
+        if (inflight.current === controller) inflight.current = null;
       }
-    }
+    };
+    worker.addEventListener('message', onFuture);
+    return () => {
+      pending.current = 0;
+      inflight.current?.abort();
+      worker.removeEventListener('message', onFuture);
+    };
+  }, []);
+  const calc = () => {
+    inflight.current?.abort();
+    pending.current = remote && lab.connected && compatibleRemote ? ++nextRemoteRequest : 0;
+    R(null);
+    send('future', { action: a, horizon: h, plan: mode === 'AI 规划', remoteRequest: pending.current });
   };
   return (
     <>
@@ -176,13 +208,13 @@ export function ModelPanel() {
                 {branches.at(-1)!.inference.toFixed(2)} / {latency.toFixed(1)} ms
               </code>
             </div>
-            {mode === 'AI 规划' && (
+            {mode === 'AI 规划' && recommendation && (
               <Button
                 icon={Check}
                 label="应用首步推荐动作"
                 disabled={sim?.t !== t}
                 onClick={() => {
-                  send('action', { action: branches.at(-1)!.actions[0] });
+                  send('action', { action: recommendation.actions[0] });
                   notify('已更新仿真控制动作');
                 }}
               >
@@ -191,12 +223,15 @@ export function ModelPanel() {
             )}
           </>
         )}
-        {remoteResult && (
-          <div className="note">
-            远端 {remoteResult.name} · 预测 {remoteResult.good.toFixed(1)} 件 · {remoteResult.ms.toFixed(2)}{' '}
-            ms
-          </div>
-        )}
+        {remote &&
+          compatibleRemote &&
+          remoteResult?.branches === branches &&
+          remoteResult.name === lab.model && (
+            <div className="note">
+              远端 {remoteResult.name} · 预测 {remoteResult.good.toFixed(1)} 件 · {remoteResult.ms.toFixed(2)}{' '}
+              ms
+            </div>
+          )}
         <Button icon={ArrowUpRight} label="训练与检查点" onClick={() => set({ dialog: 'lab' })}>
           训练与检查点
         </Button>

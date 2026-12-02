@@ -4,6 +4,8 @@ import { axes } from '../../../simulation-core/kinematics';
 import { jawPosition, padTop, toolMount } from '../../../simulation-core/gripper';
 import { guardLeafCenter } from './cncGuard';
 import {
+  assemblyDeck,
+  assemblyPress,
   carrierHeight,
   carrierLipBase,
   carrierNeck,
@@ -13,6 +15,8 @@ import {
   cncCycle,
   partHalfHeight,
   partRadius,
+  pressClearance,
+  pressGuideBottom,
   scales,
   smooth,
 } from '../../../simulation-core/geometry';
@@ -30,6 +34,7 @@ export function bindMotion(model: T.Object3D, d: Device) {
     rightDoor = node('guardLeaf1'),
     spindle = node('spindle'),
     rotor = node('spindleRotor'),
+    press = node('assemblyRam'),
     table = node('table'),
     lift = node('lift'),
     stack = node('stacker');
@@ -65,13 +70,21 @@ export function bindMotion(model: T.Object3D, d: Device) {
         leftDoor.position.x = guardLeafCenter(-1, cycle.doorClosed);
         rightDoor.position.x = guardLeafCenter(1, cycle.doorClosed);
       }
+      const cut = p.processPayload === false ? 0 : cycle.cut;
       if (spindle) {
         const depth = d.robotTended ? 0.004 : 0.008;
         const face = 1.065 + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0) - depth) / scales(d)[1];
         const plunge = Math.max(0, 1.87 - 0.55 - face);
-        spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cycle.cut) ** 2;
+        spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cut) ** 2;
       }
-      if (rotor) rotor.rotation.y = 8 * Math.PI * smooth(cycle.cut);
+      if (rotor) rotor.rotation.y = 8 * Math.PI * smooth(cut);
+    }
+    if (press) {
+      const sy = scales(d)[1];
+      const face = assemblyDeck + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0)) / sy;
+      const top = Math.min(pressGuideBottom, Math.max(1.3, face + pressClearance / sy));
+      const stroke = p.processPayload === false ? 0 : assemblyPress(p.progress);
+      press.position.y = top - (top - face) * stroke;
     }
     if (lift) lift.position.y = 0.35 + Math.sin(p.progress * Math.PI) * 1.7;
     if (stack) stack.position.x = -0.8 + Math.sin(p.progress * Math.PI) * 1.6;

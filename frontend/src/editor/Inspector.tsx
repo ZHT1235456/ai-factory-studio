@@ -87,7 +87,7 @@ export function Inspector() {
             <strong>{d.name}</strong>
             <span>
               <i className={'dot ' + (u?.mode ?? 'idle')} />
-              {u ? statusName[u.mode] : '静态设施'}
+              {u?.stopped ? (u.repair ? '人工停机 · 待维修' : '人工停机') : u ? statusName[u.mode] : '静态设施'}
             </span>
           </div>
           <Preview d={d} />
@@ -340,11 +340,11 @@ export function Inspector() {
         {u && (
           <div className="ins-actions">
             <Button
-              icon={u.mode === 'fault' ? Wrench : TriangleAlert}
-              label={u.mode === 'fault' ? '立即维修' : '注入故障'}
-              onClick={() => send(u.mode === 'fault' ? 'repair' : 'fault', { id: d.id })}
+              icon={u.repair ? Wrench : TriangleAlert}
+              label={u.repair ? '立即维修' : '注入故障'}
+              onClick={() => send(u.repair ? 'repair' : 'fault', { id: d.id })}
             >
-              {u.mode === 'fault' ? '立即维修' : '注入故障'}
+              {u.repair ? '立即维修' : '注入故障'}
             </Button>
             <Button
               icon={ScanLine}

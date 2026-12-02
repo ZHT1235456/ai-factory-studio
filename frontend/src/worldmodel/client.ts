@@ -42,8 +42,9 @@ export const useLab = create<{
 }));
 let socket: WebSocket | undefined,
   serial = 0;
-export async function request(path: string, body?: unknown) {
+export async function request(path: string, body?: unknown, signal?: AbortSignal) {
   const { url, token } = useLab.getState();
+  const timeout = AbortSignal.timeout(path.includes('predict') ? 20000 : 10000);
   const r = await fetch(url + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -51,7 +52,7 @@ export async function request(path: string, body?: unknown) {
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(path.includes('predict') ? 20000 : 10000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!r.ok) {
     const msg = await r.json().catch(() => ({}));

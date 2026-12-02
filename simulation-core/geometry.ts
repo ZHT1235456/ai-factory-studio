@@ -48,6 +48,10 @@ export function local(d: Device, xyz: XYZ): XYZ {
   return [(x * Math.cos(r) - z * Math.sin(r)) / sx, xyz[1] / sy, (x * Math.sin(r) + z * Math.cos(r)) / sz];
 }
 export const deckHeight = 0.875;
+export const assemblyDeck = 1.02;
+export const assemblyLane = 0.26;
+export const pressGuideBottom = 1.475;
+export const pressClearance = 0.012;
 export const cncLane = 1.68;
 export const cncDoorway = { halfWidth: 0.698, headerY: 2.072, headerBack: 1.0625, sealBack: 0.9845 };
 export const storeLane = 1.15;
@@ -57,6 +61,43 @@ export function conveyorSurface(d: Device, t: number): XYZ {
     return [-1.8 + 2 * Math.sin(a), deckHeight, -1 + 2 * (1 - Math.cos(a))];
   }
   return [(t - 0.5) * 4, deckHeight + (d.section === '倾斜' ? t * 0.65 : 0), 0];
+}
+export function conveyorFits(d: Device, carrier: boolean) {
+  const [sx, , sz] = scales(d);
+  // On a quarter turn the transverse roller axis rotates from local Z to local X.
+  const span = 0.86 * (d.section === '转弯' ? Math.min(sx, sz) : sz);
+  const required = 2 * (carrier ? carrierRadius : partRadius) + 0.02;
+  return span >= required && distance(support(d, 0), support(d, 1)) >= required;
+}
+
+// The parameter of a stretched quarter circle is an angle. Accumulation and drive speed use metres.
+export function conveyorDistances(d: Device, stops: WorkStops = {}) {
+  const start = stops.inlet ?? 0,
+    end = stops.outlet ?? 1;
+  const samples = d.section === '转弯' ? 64 : 1;
+  const distances = [0];
+  let last = support(d, start);
+  for (let i = 1; i <= samples; i++) {
+    const next = support(d, mix(start, end, i / samples));
+    distances.push(distances[i - 1] + distance(last, next));
+    last = next;
+  }
+  return distances;
+}
+export function conveyorPoint(d: Device, f: number, stops: WorkStops = {}, distances: number[]): XYZ {
+  let t = clamp01(f);
+  if (distances.length > 2 && t > 0 && t < 1) {
+    const metres = t * distances.at(-1)!;
+    let lo = 0,
+      hi = distances.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (distances[mid] < metres) lo = mid;
+      else hi = mid;
+    }
+    t = (lo + (metres - distances[lo]) / (distances[hi] - distances[lo])) / (distances.length - 1);
+  }
+  return support(d, mix(stops.inlet ?? 0, stops.outlet ?? 1, t));
 }
 // All support surfaces are expressed in the original model's local metres.
 function surface(d: Device, t: number): XYZ {
@@ -78,7 +119,7 @@ function surface(d: Device, t: number): XYZ {
     case 'injection':
       return [mix(-0.82, 0.82, t), deckHeight, 1.02];
     case 'assembly':
-      return [mix(-0.9, 0.9, t), 1.02, 0.26];
+      return [mix(-0.9, 0.9, t), assemblyDeck, assemblyLane];
     case 'stacker':
       return [mix(-0.6, 0.6, t), deckHeight, 0.65];
     default:
@@ -106,7 +147,7 @@ export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops
     if (f < 0.86) return between(chuck, front, cncShuttle(t));
     return between(front, outlet, smooth((f - 0.86) / 0.14));
   }
-  if (d.kind === 'inspection') {
+  if (d.kind === 'inspection' || d.kind === 'assembly') {
     const mid = support(d, 0.5);
     return f < 0.3
       ? between(inlet, mid, smooth(f / 0.3))
@@ -115,6 +156,18 @@ export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops
         : between(mid, outlet, smooth((f - 0.7) / 0.3));
   }
   return support(d, mix(start, end, f));
+}
+export function assemblyPress(t: number) {
+  const f = clamp01((t - 0.12) / 0.88);
+  return smooth((f - 0.34) / 0.12) - smooth((f - 0.52) / 0.12);
+}
+export function assemblyObstruction(d: Device, workpiece: boolean, carrier: boolean) {
+  const height = Math.max(
+    workpiece ? 2 * partHalfHeight + (carrier ? carrierSeat : 0) : 0,
+    carrier ? carrierHeight : 0,
+  );
+  if (height + pressClearance > (pressGuideBottom - assemblyDeck) * scales(d)[1])
+    return '压头下方净高不足，载荷留在装配台入口';
 }
 export function cncCycle(t: number) {
   const f = clamp01((t - 0.12) / 0.88);
@@ -176,6 +229,16 @@ function box(
     base: base * sy,
   };
 }
+// Bounds of an annular sector, before applying the individual device scales and yaw.
+function bendBox(d: Device, i: number, segments: number, inner: number, outer: number, top: number) {
+  const start = (i * Math.PI) / (2 * segments),
+    end = ((i + 1) * Math.PI) / (2 * segments);
+  const x0 = -1.8 + inner * Math.sin(start),
+    x1 = -1.8 + outer * Math.sin(end);
+  const z0 = 1 - outer * Math.cos(start),
+    z1 = 1 - inner * Math.cos(end);
+  return box(d, (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, top);
+}
 // Conservative floor envelopes. Overhead and flat markings do not obstruct a cart on the floor.
 export function envelopes(d: Device): Box2[] {
   const s = specs[d.kind];
@@ -200,21 +263,7 @@ export function envelopes(d: Device): Box2[] {
       return [box(d, 0, 0, s[3], s[4], s[5]), box(d, 0, 1.02, 1.64, 0.43, deckHeight)];
     case 'conveyor': {
       if (d.section !== '转弯') return [box(d, 0, 0, 4, 0.89, d.section === '倾斜' ? 1.65 : 1.02)];
-      return Array.from({ length: 24 }, (_, i) => {
-        const a = conveyorSurface(d, i / 24),
-          b = conveyorSurface(d, (i + 1) / 24);
-        const wa = world(d, a),
-          wb = world(d, b);
-        return {
-          x: (wa[0] + wb[0]) / 2,
-          z: (wa[2] + wb[2]) / 2,
-          hx: distance(wa, wb) / 2,
-          hz: 0.445 * Math.max(scales(d)[0], scales(d)[2]),
-          yaw: Math.atan2(wa[2] - wb[2], wb[0] - wa[0]),
-          top: 1.02 * scales(d)[1],
-          base: 0,
-        };
-      });
+      return Array.from({ length: 24 }, (_, i) => bendBox(d, i, 24, 2 - 0.48, 2 + 0.48, 1.02));
     }
     default:
       return [box(d, 0, 0, s[3], s[4], s[5])];
@@ -250,6 +299,13 @@ export function armEnvelopes(d: Device): Box2[] {
   const body = envelopes(d),
     [, sy, sz] = scales(d);
   if (d.kind === 'conveyor') {
+    if (d.section === '转弯')
+      return Array.from({ length: 24 }, (_, i) => [
+        bendBox(d, i, 24, 2 - 0.43, 2 + 0.43, deckHeight),
+        ...[-1, 1].map((side) =>
+          bendBox(d, i, 24, 2 + side * 0.46 - 0.019, 2 + side * 0.46 + 0.019, deckHeight + 0.094),
+        ),
+      ]).flat();
     return Array.from({ length: 12 }, (_, i) => {
       const a = support(d, i / 12),
         b = support(d, (i + 1) / 12);
@@ -284,7 +340,15 @@ export function armEnvelopes(d: Device): Box2[] {
       ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(d, 0.61 * a, 0.46 * b, 0.07, 0.07, 1.85))),
       box(d, 0, 0, 0.27, 0.27, 1.7, 1.38),
     ];
-  if (d.kind === 'assembly') return [{ ...body[0], top: 1.02 * sy }, box(d, 0, -0.36, 1.1, 0.3, 1.84, 1.17)];
+  if (d.kind === 'assembly')
+    return [
+      { ...body[0], top: assemblyDeck * sy },
+      ...[-0.5, 0.5].map((x) => box(d, x, -0.39, 0.1, 0.1, 1.83, assemblyDeck)),
+      box(d, 0, -0.06, 1.1, 0.86, 1.83, 1.7),
+      box(d, 0, assemblyLane, 0.19, 0.19, 1.72, assemblyDeck + 0.12),
+      box(d, -0.69, -0.23, 0.32, 0.32, 1.22, assemblyDeck),
+      box(d, 0.69, -0.22, 0.27, 0.2, 1.51, assemblyDeck),
+    ];
   if (d.kind === 'stacker') return [box(d, 0, -0.2, 0.55, 0.28, 3.2), box(d, 0, 0.65, 1.2, 0.46, 0.875)];
   return body;
 }

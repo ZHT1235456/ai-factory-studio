@@ -1,6 +1,6 @@
 import { rollerDeck } from './logistics';
 import { cncGuard } from './cncGuard';
-import { cncLane } from '../../../simulation-core/geometry';
+import { assemblyDeck, assemblyLane, cncLane } from '../../../simulation-core/geometry';
 import * as T from 'three';
 import {
   box,
@@ -97,12 +97,16 @@ export function assembly(g: T.Group, m: Mat, d: Device) {
   feet(g, 1.5, 1.02);
   for (const x of [-0.73, 0.73]) for (const z of [-0.49, 0.49]) box(g, silver, x, 0.5, z, 0.075, 0.87, 0.075);
   box(g, m, 0, 0.95, 0, 1.8, 0.13, 1.3, true);
-  box(g, ink, 0, 1.08, 0, 0.95, 0.13, 0.65);
+  box(g, silver, 0, assemblyDeck - 0.012, assemblyLane, 1.8, 0.024, 0.39);
   for (const x of [-0.5, 0.5]) box(g, steel, x, 1.4, -0.39, 0.1, 0.85, 0.1);
-  box(g, ink, 0, 1.76, -0.39, 1.1, 0.11, 0.3);
-  cyl(g, steel, 0, 1.51, -0.23, 0.16, 0.39);
-  panel(g, 0.68, 1.3, 0.32, 0.24);
-  bin(g, -0.64, 1.02, 0.23, 0.32, 0.2, 0.32);
+  box(g, ink, 0, 1.765, -0.06, 1.1, 0.13, 0.86);
+  cyl(g, steel, 0, 1.6, assemblyLane, 0.19, 0.25);
+  const ram = group(g, 'assemblyRam', 0, 1.3, assemblyLane);
+  cyl(ram, silver, 0, 0.2, 0, 0.09, 0.39);
+  cyl(ram, steel, 0, 0.012, 0, 0.16, 0.024);
+  box(g, steel, 0.69, 1.13, -0.22, 0.065, 0.22, 0.075);
+  panel(g, 0.69, 1.34, -0.22, 0.24);
+  bin(g, -0.69, assemblyDeck, -0.23, 0.32, 0.2, 0.32);
   plate(g, d.id, 0, 0.92, 0.66, 0.55, 0.105);
 }
 export function injection(g: T.Group, m: Mat, d: Device) {

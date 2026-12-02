@@ -16,6 +16,13 @@ export interface Weights {
   layers: Layers;
   blend?: { weights: number[]; state_layers: Layers; projection: string };
 }
+export interface ForecastLimit {
+  // Cumulative piece counts, measured from the rollout's starting snapshot.
+  available: number;
+  deliverable: number;
+  pallets?: number;
+  settled?: boolean;
+}
 const linear = (x: number[], l: Dense) =>
   l.b.map((bias, i) => {
     const row = l.w[i];
@@ -58,8 +65,52 @@ const requiredCounts = [
   [19, 16],
   [20, 16],
 ];
-function stepModel(w: Weights, h: number[], x: number[], a: Action, bias?: number[], context?: number[]) {
+export function constrainForecast(raw: number[], current: number[], limit: ForecastLimit, delivered: number) {
+  if (limit.settled) {
+    const frozen = [...current];
+    frozen.fill(0, 8, 11);
+    return frozen;
+  }
+  const pred = [...raw];
+  pred[8] = Math.min(Math.max(0, pred[8]), Math.max(0, limit.deliverable - delivered));
+  if (limit.available <= delivered) pred[10] = 0;
+  const remaining = Math.max(0, limit.available - delivered - pred[8]);
+  pred[0] = Math.min(Math.max(0, pred[0]), remaining);
+  if (remaining === 0) pred[21] = 0;
+  let emptyTrays = limit.pallets ?? 0;
+  if (pred.length === 26) {
+    pred[25] = Math.max(0, current[25] - pred[8]);
+    pred[24] = Math.min(pred[24], pred[0]);
+    const returning = Math.min(
+      emptyTrays,
+      Math.max(0, pred[23]),
+      limit.available === 0 ? current[23] : Infinity,
+    );
+    const atSource = emptyTrays - returning;
+    pred[22] = Math.max(0, atSource - pred[0], Math.min(atSource, pred[22]));
+    pred[23] = returning;
+    emptyTrays = returning;
+  }
+  // These station classes only count physical parts and circulating empty trays. Some items
+  // may instead occupy a sink, assembly station or another station outside these seven fields.
+  const capacity = pred[0] + emptyTrays;
+  const occupied = pred.slice(1, 8).reduce((n, value) => n + Math.max(0, value), 0);
+  const scale = occupied > capacity ? capacity / occupied : 1;
+  for (let i = 1; i <= 7; i++) pred[i] = Math.max(0, pred[i]) * scale;
+  return pred;
+}
+function stepModel(
+  w: Weights,
+  h: number[],
+  x: number[],
+  a: Action,
+  bias?: number[],
+  context?: number[],
+  limit?: ForecastLimit,
+  delivered = 0,
+) {
   if (x.length !== w.features || h.length !== w.features) throw Error('观测维度与模型不匹配');
+  if (limit?.settled) return constrainForecast(x, x, limit, delivered);
   const norm = (v: number[]) => v.map((n, i) => (n - w.mean[i]) / w.std[i]);
   const n = norm(x),
     pair = [...norm(h), ...n],
@@ -82,10 +133,17 @@ function stepModel(w: Weights, h: number[], x: number[], a: Action, bias?: numbe
     }
     for (const i of [15, 16, 17]) pred[i] = x[i];
   }
-  return pred;
+  return limit ? constrainForecast(pred, x, limit, delivered) : pred;
 }
-export function predict(w: Weights, h: number[], x: number[], a: Action, context?: number[]) {
-  return stepModel(w, h, x, a, contextBias(w, context), context);
+export function predict(
+  w: Weights,
+  h: number[],
+  x: number[],
+  a: Action,
+  context?: number[],
+  limit?: ForecastLimit,
+) {
+  return stepModel(w, h, x, a, contextBias(w, context), context, limit);
 }
 function pathWithBias(
   w: Weights,
@@ -94,18 +152,28 @@ function pathWithBias(
   actions: Action[],
   bias?: number[],
   context?: number[],
+  limits?: ForecastLimit[],
 ) {
   const states: number[][] = [];
+  let delivered = 0;
   for (const a of actions) {
-    const y = stepModel(w, h, x, a, bias, context);
+    const y = stepModel(w, h, x, a, bias, context, limits?.[states.length], delivered);
+    delivered += y[8];
     states.push(y);
     h = x;
     x = y;
   }
   return states;
 }
-export function rollout(w: Weights, h: number[], x: number[], actions: Action[], context?: number[]) {
-  return pathWithBias(w, h, x, actions, contextBias(w, context), context);
+export function rollout(
+  w: Weights,
+  h: number[],
+  x: number[],
+  actions: Action[],
+  context?: number[],
+  limits?: ForecastLimit[],
+) {
+  return pathWithBias(w, h, x, actions, contextBias(w, context), context, limits);
 }
 export function cem(
   w: Weights,
@@ -116,6 +184,7 @@ export function cem(
   population = 36,
   rounds = 4,
   context?: number[],
+  limits?: ForecastLimit[],
 ) {
   const bias = contextBias(w, context);
   let r = seed >>> 0;
@@ -132,7 +201,7 @@ export function cem(
     const candidates = Array.from({ length: population }, () => {
       const vec = mean.map((m, i) => Math.min(1, Math.max(0, m + std[i] * normal())));
       const seq = Array.from({ length: horizon }, (_, i) => vec.slice(i * 3, i * 3 + 3) as Action);
-      const path = pathWithBias(w, h, x, seq, bias, context);
+      const path = pathWithBias(w, h, x, seq, bias, context, limits);
       const score = path.reduce((s, o, i) => s + reward(o) * 0.96 ** i, 0);
       if (score > bestScore) {
         bestScore = score;

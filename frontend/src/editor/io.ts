@@ -51,16 +51,24 @@ export function guard(next: () => void) {
 }
 export async function resolveGuard(choice: 'save' | 'discard' | 'cancel') {
   const act = pending;
-  if (choice === 'save' && !(await save())) return;
+  if (!act) return;
+  if (choice === 'save' && (!(await save()) || get().dirty || pending !== act)) return;
   pending = null;
   set({ dialog: '' });
-  if (choice !== 'cancel') act?.();
+  if (choice !== 'cancel') await act();
 }
-export async function stash() {
-  const s = get(),
-    data = JSON.stringify({ dirty: s.dirty, p: s.p, path: s.path });
-  if (desktop) await invoke('recovery', { content: data });
-  else localStorage.setItem(key, data);
+let recoveryWrite = Promise.resolve();
+function writeRecovery(data: string) {
+  const write = recoveryWrite.then(async () => {
+    if (desktop) await invoke('recovery', { content: data });
+    else localStorage.setItem(key, data);
+  });
+  recoveryWrite = write.catch(() => {});
+  return write;
+}
+export function stash() {
+  const s = get();
+  return writeRecovery(JSON.stringify({ dirty: s.dirty, p: s.p, path: s.path }));
 }
 export async function recover(automatic = false) {
   try {
@@ -74,10 +82,22 @@ export async function recover(automatic = false) {
       return !!data.dirty;
     }
     const p = parseProject(JSON.stringify(data.p));
-    if (desktop) await invoke('detach_project');
-    adopt(p, '', true);
-    set({ dialog: '' });
-    notify('已恢复自动保存的项目');
+    if (get().dirty && JSON.stringify(get().p) === JSON.stringify(p)) {
+      set({ dialog: '' });
+      notify('当前项目已与自动保存的内容一致');
+      return true;
+    }
+    guard(async () => {
+      try {
+        if (desktop) await invoke('detach_project');
+        adopt(p, '', true);
+        set({ dialog: '' });
+        await stash();
+        notify('已恢复自动保存的项目');
+      } catch (e) {
+        notify(String(e));
+      }
+    });
     return true;
   } catch (e) {
     notify(String(e));
@@ -130,7 +150,10 @@ export function open(index?: number) {
         el.onchange = async () => {
           try {
             const f = el.files?.[0];
-            if (f) adopt(parseProject(await f.text()), f.name);
+            if (f) {
+              adopt(parseProject(await f.text()), f.name);
+              await stash();
+            }
           } catch (e) {
             notify(String(e));
           }
@@ -165,7 +188,7 @@ export async function full(exitOnly = false) {
 export function closeApp() {
   guard(async () => {
     if (desktop) {
-      await invoke('recovery', { content: JSON.stringify({ dirty: false, p: get().p }) });
+      await writeRecovery(JSON.stringify({ dirty: false, p: get().p }));
       await getCurrentWindow().destroy();
     } else set({ dialog: '' });
   });

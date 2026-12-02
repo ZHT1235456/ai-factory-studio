@@ -9,6 +9,7 @@ import {
   carrierHeight,
   carrierSeat,
   clamp01,
+  conveyorPoint,
   deckHeight,
   mix,
   partHalfHeight,
@@ -25,6 +26,7 @@ export interface DevicePose {
   joints: number[];
   aperture: number;
   hasCarrier?: boolean;
+  processPayload?: boolean;
   fixtureClosed?: number;
   phase: string;
 }
@@ -42,8 +44,13 @@ export interface SceneState {
 const progress = (u?: Unit) => (u?.active ? clamp01(1 - u.remaining / u.duration) : 0);
 function beltPoint(d: Device, part: Part, f: number, layout: Layout): XYZ {
   const stops = layout.workStops[d.id];
-  const target = support(d, mix(stops?.inlet ?? 0, stops?.outlet ?? 1, f));
-  return part.entry && f < 0.12 ? between(part.entry, target, smooth(f / 0.12)) : target;
+  const target = conveyorPoint(d, f, stops, layout.beltDistances[d.id]);
+  if (part.entry && f < 0.12) {
+    const inlet = support(d, stops?.inlet ?? 0),
+      weight = 1 - smooth(f / 0.12);
+    for (let i = 0; i < 3; i++) target[i] += (part.entry[i] - inlet[i]) * weight;
+  }
+  return target;
 }
 function positionOf(d: Device, u: Unit, part: Part, f: number, layout: Layout): XYZ {
   if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0, layout);
@@ -118,11 +125,13 @@ export function sceneState(
       phase: '',
     };
     stations[d.id] = pose;
-    if (d.kind === 'cnc') {
+    if (d.kind === 'cnc' || d.kind === 'assembly') {
       const held = alpha < 1 ? v : u;
       const payload = held.active ?? held.queue[0];
       if (d.robotTended) pose.fixtureClosed = payload ? 1 : 0;
       pose.hasCarrier = !!payload?.tray;
+      pose.processPayload =
+        !!payload && payload.id > 0 && (!payload.reworkStation || payload.reworkStation === d.id);
     }
     if (d.kind === 'agv') {
       const route = layout.routes[d.id];
@@ -157,6 +166,15 @@ export function sceneState(
         }
       }
     } else if (d.kind === 'conveyor') {
+      if (
+        v.active &&
+        (v.active.belt ?? 0) < 1 &&
+        current.get(v.active.id)?.visible.owner !== d.id &&
+        alpha < 1
+      ) {
+        const leaving = parts.get(v.active.id);
+        if (leaving) leaving.point = beltPoint(d, v.active, mix(v.active.belt ?? 0, 1, alpha), layout);
+      }
       for (const item of u.active ? [u.active, ...u.queue] : u.queue) {
         const prev = previous.get(item.id);
         if (prev?.visible.owner === d.id) {

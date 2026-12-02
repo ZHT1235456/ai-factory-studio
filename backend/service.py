@@ -272,12 +272,20 @@ def train(r: Train):
     )
 
 
+class ForecastLimit(BaseModel):
+    available: int = Field(ge=0)
+    deliverable: int = Field(ge=0)
+    pallets: int = Field(default=0, ge=0)
+    settled: bool = False
+
+
 class Predict(BaseModel):
     run: str = "topology-v3-cpu"
     history: list[float]
     observation: list[float]
     actions: list[list[float]]
     layout_context: list[float] | None = None
+    limits: list[ForecastLimit] | None = None
     plan: bool = False
     seed: int = 609
 
@@ -291,6 +299,8 @@ def predict(req: Predict):
     layers = {k: (np.array(v["w"]), np.array(v["b"])) for k, v in w["layers"].items()}
     h = np.array(req.history)
     x = np.array(req.observation)
+    if any(len(action) != 3 for action in req.actions):
+        raise HTTPException(422, "控制动作需要三个分量")
     a = np.array(req.actions)
     if (
         h.shape != (w["features"],)
@@ -303,6 +313,10 @@ def predict(req: Predict):
         or (a > 1).any()
     ):
         raise HTTPException(422, "输入维度或范围无效")
+    if req.limits is not None and (
+        len(req.limits) != len(a) or any(v.deliverable > v.available for v in req.limits)
+    ):
+        raise HTTPException(422, "每个预测窗口都需要有效的工单可用量与可交付量")
     t = time.perf_counter()
     mean = np.array(w["mean"])
     std = np.array(w["std"])
@@ -361,7 +375,15 @@ def predict(req: Predict):
         hist = (h - mean) / std
         now = (x - mean) / std
         states = []
-        for act in seq:
+        delivered = 0.0
+        for i, act in enumerate(seq):
+            limit = req.limits[i] if req.limits is not None else None
+            if limit and limit.settled:
+                pred = (states[-1] if states else x).copy()
+                pred[8:11] = 0
+                states.append(pred)
+                hist, now = now, (pred - mean) / std
+                continue
             pair = np.r_[hist, now]
             change = delta(layers, pair, act)
             if blend:
@@ -380,6 +402,31 @@ def predict(req: Predict):
                     pred[25] = outstanding - pred[8]
                     pred[0] = min(pred[0], pred[25])
                     pred[24] = min(pred[24], pred[0])
+            if limit:
+                pred[8] = min(max(0, pred[8]), max(0, limit.deliverable - delivered))
+                if limit.available <= delivered:
+                    pred[10] = 0
+                remaining = max(0, limit.available - delivered - pred[8])
+                pred[0] = min(max(0, pred[0]), remaining)
+                if remaining == 0:
+                    pred[21] = 0
+                empty_trays = limit.pallets
+                if w["features"] == 26:
+                    pred[25] = max(0, now[25] * std[25] + mean[25] - pred[8])
+                    pred[24] = min(pred[24], pred[0])
+                    current = states[-1] if states else x
+                    returning = min(empty_trays, max(0, pred[23]))
+                    if limit.available == 0:
+                        returning = min(returning, current[23])
+                    at_source = empty_trays - returning
+                    pred[22] = max(0, at_source - pred[0], min(at_source, pred[22]))
+                    pred[23] = returning
+                    empty_trays = returning
+                occupied = np.maximum(0, pred[1:8])
+                total = occupied.sum()
+                capacity = pred[0] + empty_trays
+                pred[1:8] = occupied * (capacity / total if total > capacity else 1)
+            delivered += pred[8]
             states.append(pred)
             hist, now = now, (pred - mean) / std
         return np.array(states)
@@ -410,6 +457,7 @@ def predict(req: Predict):
         "model": req.run,
         "pred": obs.tolist(),
         "actions": a.tolist(),
+        "applied_limits": req.limits is not None,
         "uncertainty": w["uncertainty"],
         "latency_ms": (time.perf_counter() - t) * 1000,
     }

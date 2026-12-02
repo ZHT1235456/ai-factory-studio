@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, ScrollText, ChartNoAxesCombined, Timer, ChevronDown } from 'lucide-react';
 import { useStudio, send } from '../editor/store';
 import { useLab } from '../worldmodel/client';
@@ -11,6 +11,11 @@ export function Timeline({ collapse }: { collapse: () => void }) {
     t = s.sim?.t ?? 0,
     min = s.times[0] ?? 0,
     max = s.times.at(-1) ?? 0;
+  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const sliderTime = pendingSeek === null ? t : Math.min(max, Math.max(min, pendingSeek));
+  useEffect(() => {
+    if ((pendingSeek === t && !s.playing) || !s.sim || min === max) setPendingSeek(null);
+  }, [pendingSeek, t, s.sim, s.playing, min, max]);
   const events = s.sim?.events ?? [];
   return (
     <>
@@ -60,11 +65,16 @@ export function Timeline({ collapse }: { collapse: () => void }) {
                 aria-label="仿真回放时间"
                 type="range"
                 min={min}
-                max={Math.max(min + 1, max)}
-                value={t}
-                onChange={(e) => send('seek', { value: +e.target.value })}
+                max={max}
+                disabled={!s.sim || max === min}
+                value={sliderTime}
+                onChange={(e) => {
+                  const value = e.target.valueAsNumber;
+                  setPendingSeek(value);
+                  send('seek', { value });
+                }}
               />
-              <span style={{ left: (100 * (t - min)) / Math.max(1, max - min) + '%' }} />
+              <span style={{ left: (100 * (sliderTime - min)) / Math.max(1, max - min) + '%' }} />
             </div>
           </div>
         </div>
