@@ -118,10 +118,10 @@ export function sceneState(
       phase: '',
     };
     stations[d.id] = pose;
-    if (d.robotTended) {
+    if (d.kind === 'cnc') {
       const held = alpha < 1 ? v : u;
       const payload = held.active ?? held.queue[0];
-      pose.fixtureClosed = payload ? 1 : 0;
+      if (d.robotTended) pose.fixtureClosed = payload ? 1 : 0;
       pose.hasCarrier = !!payload?.tray;
     }
     if (d.kind === 'agv') {

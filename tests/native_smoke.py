@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs/verification/v0.6.0"
+OUT = ROOT / "docs/verification" / ("v" + json.loads((ROOT / "package.json").read_text())["version"])
 
 
 def check_image(path):

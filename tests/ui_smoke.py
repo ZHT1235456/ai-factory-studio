@@ -105,7 +105,7 @@ def smoke():
     worker.start()
     errors = []
     checks = []
-    out = ROOT / "docs/verification/v0.6.0"
+    out = ROOT / "docs/verification" / ("v" + json.loads((ROOT / "package.json").read_text())["version"])
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(

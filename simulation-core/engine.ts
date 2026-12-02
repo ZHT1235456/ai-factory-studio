@@ -15,7 +15,7 @@ import {
 import { atDistance, length, carrierBox } from './route';
 import { compileLayout, edgeKey, type Layout } from './layout';
 import { keyOfPlan, type ArmPlan } from './armMotion';
-import { clamp01, distance, overlap, partRadius, support, type XYZ } from './geometry';
+import { clamp01, cncGuardObstruction, distance, overlap, partRadius, support, type XYZ } from './geometry';
 import { carrierPosition, loadEnd, unloadStart } from './carrier';
 import type { DispatchState } from './dispatch';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
@@ -720,6 +720,13 @@ export class Factory {
       }
       u.remaining = u.duration * (1 - u.active.belt!);
     } else if (u.remaining > 0) {
+      if (d.kind === 'cnc' && u.remaining === u.duration) {
+        const obstruction = cncGuardObstruction(d, u.active.id > 0, !!u.active.tray);
+        if (obstruction) {
+          this.hold(d, u, obstruction);
+          return;
+        }
+      }
       if (d.kind === 'agv') {
         const f = 1 - u.remaining / u.duration,
           after = f + 1 / u.duration,

@@ -49,6 +49,7 @@ export function local(d: Device, xyz: XYZ): XYZ {
 }
 export const deckHeight = 0.875;
 export const cncLane = 1.68;
+export const cncDoorway = { halfWidth: 0.698, headerY: 2.072, headerBack: 1.0625, sealBack: 0.9845 };
 export const storeLane = 1.15;
 export function conveyorSurface(d: Device, t: number): XYZ {
   if (d.section === '转弯') {
@@ -102,9 +103,7 @@ export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops
     const chuck = world(d, [0, 1.065, 0.02]);
     chuck[1] += partHalfHeight;
     if (f < 0.18) return between(inlet, front, smooth(f / 0.18));
-    if (f < 0.36) return between(front, chuck, smooth((f - 0.18) / 0.18));
-    if (f < 0.68) return chuck;
-    if (f < 0.86) return between(chuck, front, smooth((f - 0.68) / 0.18));
+    if (f < 0.86) return between(chuck, front, cncShuttle(t));
     return between(front, outlet, smooth((f - 0.86) / 0.14));
   }
   if (d.kind === 'inspection') {
@@ -117,17 +116,34 @@ export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops
   }
   return support(d, mix(start, end, f));
 }
-export function cncShuttle(t: number) {
+export function cncCycle(t: number) {
   const f = clamp01((t - 0.12) / 0.88);
-  return f < 0.18
-    ? 1
-    : f < 0.36
-      ? 1 - smooth((f - 0.18) / 0.18)
-      : f < 0.68
-        ? 0
-        : f < 0.86
-          ? smooth((f - 0.68) / 0.18)
-          : 1;
+  const stroke = (start: number, end: number) => smooth((f - start) / (end - start));
+  // The table parks inside before the leaves move. The cutter retracts before the guard opens.
+  return {
+    shuttle: 1 - stroke(0.18, 0.36) + stroke(0.68, 0.86),
+    doorClosed: stroke(0.36, 0.435) - stroke(0.605, 0.68),
+    cut: clamp01((f - 0.45) / 0.14),
+  };
+}
+export function cncShuttle(t: number) {
+  return cncCycle(t).shuttle;
+}
+export function cncGuardObstruction(d: Device, workpiece: boolean, carrier: boolean) {
+  const [sx, sy, sz] = scales(d);
+  const radius = carrier ? carrierRadius : partRadius;
+  if (cncDoorway.halfWidth * sx < radius) return '防护门开口过窄，工件留在机外';
+  if ((cncDoorway.sealBack - 0.02) * sz < radius) return '机内深度不足，工件会挡住关门位置';
+  // The shuttle rises as it travels in. Check the payload as its trailing edge clears the header.
+  const headroom = (r: number) => {
+    const extension = clamp01((cncDoorway.headerBack - r / sz - 0.02) / (cncLane - 0.02));
+    return (cncDoorway.headerY - mix(1.065, deckHeight, extension)) * sy;
+  };
+  if (
+    (workpiece && 2 * partHalfHeight + (carrier ? carrierSeat : 0) > headroom(partRadius)) ||
+    (carrier && carrierHeight > headroom(carrierRadius))
+  )
+    return '门楣净高不足，工件留在机外';
 }
 export interface Box2 {
   x: number;

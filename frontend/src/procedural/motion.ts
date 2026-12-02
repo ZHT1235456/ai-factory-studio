@@ -2,15 +2,15 @@ import * as T from 'three';
 import type { Device } from '../../../simulation-core/project';
 import { axes } from '../../../simulation-core/kinematics';
 import { jawPosition, padTop, toolMount } from '../../../simulation-core/gripper';
+import { guardLeafCenter } from './cncGuard';
 import {
-  clamp01,
   carrierHeight,
   carrierLipBase,
   carrierNeck,
   carrierRadius,
   carrierSeat,
   cncLane,
-  cncShuttle,
+  cncCycle,
   partHalfHeight,
   partRadius,
   scales,
@@ -26,8 +26,10 @@ export function bindMotion(model: T.Object3D, d: Device) {
     fingers = [node('finger-1'), node('finger1')],
     shanks = [node('shank-1'), node('shank1')],
     clamps = [node('fixtureJaw-1'), node('fixtureJaw1')],
-    door = node('door'),
+    leftDoor = node('guardLeaf-1'),
+    rightDoor = node('guardLeaf1'),
     spindle = node('spindle'),
+    rotor = node('spindleRotor'),
     table = node('table'),
     lift = node('lift'),
     stack = node('stacker');
@@ -56,19 +58,20 @@ export function bindMotion(model: T.Object3D, d: Device) {
           (p.hasCarrier ? 0.13 : partRadius) / scales(d)[0] + 0.037 + (1 - (p.fixtureClosed ?? 0)) * 0.075;
         for (let i = 0; i < 2; i++) if (clamps[i]) clamps[i]!.position.x = (i ? 1 : -1) * jaw;
       }
-      const out = cncShuttle(p.progress);
-      table.position.z = 0.02 + (cncLane - 0.02) * out;
-      table.position.y = 0.85 - 0.19 * out;
-      const phase = clamp01((p.progress - 0.12) / 0.88);
-      const closed = smooth((phase - 0.36) / 0.07) * (1 - smooth((phase - 0.6) / 0.08));
-      if (door) door.position.x = -1.67 * (1 - closed);
-      if (spindle) {
-        const cut = clamp01((phase - 0.43) / 0.17);
-        const face = 1.065 + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0) - 0.004) / scales(d)[1];
-        const plunge = d.robotTended ? Math.max(0, 1.87 - 0.55 - face) : 0.33;
-        spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cut);
-        spindle.rotation.y = cut * 24;
+      const cycle = cncCycle(p.progress);
+      table.position.z = 0.02 + (cncLane - 0.02) * cycle.shuttle;
+      table.position.y = 0.85 - 0.19 * cycle.shuttle;
+      if (leftDoor && rightDoor) {
+        leftDoor.position.x = guardLeafCenter(-1, cycle.doorClosed);
+        rightDoor.position.x = guardLeafCenter(1, cycle.doorClosed);
       }
+      if (spindle) {
+        const depth = d.robotTended ? 0.004 : 0.008;
+        const face = 1.065 + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0) - depth) / scales(d)[1];
+        const plunge = Math.max(0, 1.87 - 0.55 - face);
+        spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cycle.cut) ** 2;
+      }
+      if (rotor) rotor.rotation.y = 8 * Math.PI * smooth(cycle.cut);
     }
     if (lift) lift.position.y = 0.35 + Math.sin(p.progress * Math.PI) * 1.7;
     if (stack) stack.position.x = -0.8 + Math.sin(p.progress * Math.PI) * 1.6;

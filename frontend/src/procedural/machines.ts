@@ -1,4 +1,6 @@
 import { rollerDeck } from './logistics';
+import { cncGuard } from './cncGuard';
+import { cncLane } from '../../../simulation-core/geometry';
 import * as T from 'three';
 import {
   box,
@@ -23,17 +25,22 @@ import type { Device } from '../../../simulation-core/project';
 export function cnc(g: T.Group, m: Mat, d: Device) {
   feet(g, 2.75, 1.83);
   if (!d.robotTended) rollerDeck(g, 1.4, 1.68, 0.875, 0.48, 0.085);
-  for (const x of [-0.52, 0.52]) box(g, steel, x, 0.66, 0.94, 0.08, 0.095, 1.5);
+  for (const x of [-0.52, 0.52])
+    for (const [start, end] of [
+      [0.19, 0.913],
+      [1.1, 1.69],
+    ])
+      box(g, steel, x, 0.66, (start + end) / 2, 0.08, 0.095, end - start);
   box(g, ink, 0, 0.25, 0, 3.12, 0.36, 2.16, true);
   box(g, silver, 0, 0.46, 0, 3.1, 0.08, 2.12);
-  box(g, m, -1.21, 1.37, 0, 0.7, 1.82, 2.18, true);
-  box(g, m, 1.2, 1.37, 0, 0.73, 1.82, 2.18, true);
+  box(g, m, -1.21, 1.37, -0.09, 0.7, 1.82, 2.0, true);
+  box(g, m, 1.2, 1.37, -0.09, 0.73, 1.82, 2.0, true);
   box(g, m, 0, 1.38, -0.96, 2.15, 1.84, 0.25, true);
   box(g, m, 0, 2.23, -0.12, 2.99, 0.19, 1.95, true);
   box(g, ink, 0, 2.43, -0.4, 1.12, 0.35, 0.96, true);
   for (let i = 0; i < 8; i++) box(g, silver, -0.45 + i * 0.125, 2.61, -0.4, 0.035, 0.015, 0.58);
   box(g, ink, 0, 0.66, -0.1, 1.8, 0.29, 1.56, true);
-  const table = group(g, 'table', 0, 0.85, 0.02);
+  const table = group(g, 'table', 0, 0.66, cncLane);
   box(table, silver, 0, 0.01, 0, 1.12, 0.11, 0.72);
   for (let i = -2; i <= 2; i++) box(table, ink, 0, 0.072, i * 0.13, 1.08, 0.009, 0.018);
   if (d.robotTended) {
@@ -47,14 +54,10 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   const spindle = group(g, 'spindle', 0, 1.87, d.robotTended ? -0.046 : -0.08);
   box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
   cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
-  cyl(spindle, ink, 0, -0.37, 0, 0.15, 0.12);
-  cyl(spindle, silver, 0, -0.48, 0, 0.065, 0.14);
-  const door = group(g, 'door', 0, 0, 0);
-  for (const x of [-0.8, 0.8]) box(door, ink, x, 1.42, 1.025, 0.12, 1.66, 0.1);
-  for (const y of [0.66, 2.17]) box(door, ink, 0, y, 1.025, 1.66, 0.15, 0.1);
-  box(door, glass, 0, 1.42, 1.02, 1.5, 1.4, 0.028);
-  bar(door, steel, [0.65, 1.05, 1.12], [0.65, 1.54, 1.12], 0.052);
-  for (const y of [1.05, 1.54]) bar(door, steel, [0.65, y, 1.04], [0.65, y, 1.12], 0.05);
+  const rotor = group(spindle, 'spindleRotor');
+  cyl(rotor, ink, 0, -0.37, 0, 0.15, 0.12);
+  cyl(rotor, silver, 0, -0.48, 0, 0.065, 0.14);
+  cncGuard(g, m);
   panel(g, 1.18, 1.4, 1.13, 0.55);
   plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);
   for (let i = 0; i < 9; i++) box(g, ink, -1.2, 0.76 + i * 0.055, 1.099, 0.43, 0.02, 0.018);
