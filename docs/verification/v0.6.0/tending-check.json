@@ -1,0 +1,83 @@
+{
+  "order": 20,
+  "carriers": 6,
+  "randomFailures": false,
+  "inspectionYield": 1,
+  "checkpoint": "circulation-v4-cpu",
+  "trials": [
+    {
+      "automatic": false,
+      "stopped": {
+        "t": 200,
+        "waitingAt": "CNC-01",
+        "part": 1,
+        "carrier": 6,
+        "cuttingStationBusySeconds": 0,
+        "good": 0
+      },
+      "held": {
+        "stopBegan": 223,
+        "t": 283,
+        "part": 1,
+        "carrier": 6,
+        "finishMachined": true,
+        "clamped": 1,
+        "fixtureCenterM": [
+          1.1,
+          0.935,
+          -1.4200000000000002
+        ],
+        "loads": 1,
+        "unloads": 0,
+        "good": 0
+      },
+      "complete": {
+        "t": 1278,
+        "loads": 20,
+        "unloads": 20,
+        "created": 20,
+        "good": 20,
+        "scrap": 0,
+        "freeCarriers": 6,
+        "settled": true
+      }
+    },
+    {
+      "automatic": true,
+      "stopped": {
+        "t": 200,
+        "waitingAt": "CNC-01",
+        "part": 1,
+        "carrier": 6,
+        "cuttingStationBusySeconds": 0,
+        "good": 0
+      },
+      "held": {
+        "stopBegan": 223,
+        "t": 283,
+        "part": 1,
+        "carrier": 6,
+        "finishMachined": true,
+        "clamped": 1,
+        "fixtureCenterM": [
+          1.1,
+          0.935,
+          -1.4200000000000002
+        ],
+        "loads": 1,
+        "unloads": 0,
+        "good": 0
+      },
+      "complete": {
+        "t": 1258,
+        "loads": 20,
+        "unloads": 20,
+        "created": 20,
+        "good": 20,
+        "scrap": 0,
+        "freeCarriers": 6,
+        "settled": true
+      }
+    }
+  ]
+}

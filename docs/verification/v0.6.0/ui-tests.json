@@ -1,0 +1,26 @@
+{
+  "checks": [
+    "initial live scene",
+    "automatic dispatch switch, physical routes, same-snapshot 20-good acceptance",
+    "single step",
+    "automatic forecasts update on the main workspace while simulation runs",
+    "fault and repair",
+    "edit and undo",
+    "library add",
+    "CEM and rule validation",
+    "dataset export",
+    "four render channels and continuous workpiece IDs",
+    "training curves",
+    "four-horizon forecast table with 22 indicators and absent-equipment handling",
+    "guide protects modified project and can restart",
+    "guide authoring, real blocked part, correction and first delivery",
+    "layout-aware forecasts and matching exported context on the user-built line",
+    "published dual-arm assembly project opens and forecasts through the editor",
+    "authored pallet circuit restarts with the saved stock count",
+    "first-run confirmation and cancellation",
+    "live edits, rush order and in-flight minimum",
+    "paused edits, undo, redo and revision-aware replay",
+    "settlement, additional batch and reset"
+  ],
+  "page_errors": []
+}
