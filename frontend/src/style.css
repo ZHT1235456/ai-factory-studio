@@ -1555,6 +1555,14 @@ h4 small {
   font-variant-numeric: tabular-nums;
   color: #adbfc0;
 }
+.dispatch-strip .cell-activity {
+  text-align: left;
+  padding: 2px 0;
+  font-size: 11px;
+}
+.cell-activity b {
+  margin-right: 4px;
+}
 .loop-dialog table {
   width: 100%;
   border-collapse: collapse;

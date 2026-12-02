@@ -186,8 +186,9 @@ test('用户改动距离、高度、朝向、关节限位、障碍后会阻止�
     ],
     [
       (p: Project) => {
-        const fence = device('fence', 'barrier', -0.7, -1.282);
-        fence.width = 0.48;
+        // The fence clears the belt body but covers the workpiece at its pickup point.
+        const fence = device('fence', 'barrier', -1.74, -0.75);
+        fence.width = 0.06;
         p.devices.push(fence);
       },
       '干涉',

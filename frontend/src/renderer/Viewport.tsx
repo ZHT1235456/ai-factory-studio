@@ -268,8 +268,11 @@ function Scene() {
     for (const d of p.devices.filter((d) => productive(d) && d.kind !== 'robot' && d.kind !== 'agv')) {
       for (const output of [false, true]) {
         if ((output && d.kind === 'sink') || (!output && d.kind === 'source')) continue;
-        const endpoint = new T.Vector3(...support(d, output ? 1 : 0)),
-          inner = new T.Vector3(...support(d, output ? 0.97 : 0.03));
+        if (d.robotTended) continue;
+        const stop = physical?.workStops[d.id];
+        const fraction = output ? (stop?.outlet ?? 1) : (stop?.inlet ?? 0);
+        const endpoint = new T.Vector3(...support(d, fraction)),
+          inner = new T.Vector3(...support(d, fraction + (output ? -0.03 : 0.03)));
         const dir = output ? endpoint.clone().sub(inner) : inner.sub(endpoint);
         dir.y = 0;
         dir.normalize();
@@ -284,8 +287,8 @@ function Scene() {
         y = p.devices.find((d) => d.id === b)!;
       const joint = physical?.edges[edgeKey(a, b)];
       const bad = physical?.issues.some((issue) => issue.devices.includes(a) && issue.devices.includes(b));
-      const from = new T.Vector3(...(joint?.exit ?? support(x, 1))),
-        to = new T.Vector3(...(joint?.entry ?? support(y, 0)));
+      const from = new T.Vector3(...(joint?.exit ?? support(x, physical?.workStops[a]?.outlet ?? 1))),
+        to = new T.Vector3(...(joint?.entry ?? support(y, physical?.workStops[b]?.inlet ?? 0)));
       if (x.kind === 'robot') from.set(x.x, 0.55 * x.scale, x.z);
       if (y.kind === 'robot') to.set(y.x, 0.55 * y.scale, y.z);
       for (const [device, position, color] of [

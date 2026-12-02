@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs/verification/v0.5.0"
+OUT = ROOT / "docs/verification/v0.6.0"
 
 
 def check_image(path):
@@ -98,6 +98,15 @@ def verify(exe, online):
                 live.get_by_text("当前快照 · 00:00:00").wait_for()
                 assert live.locator(".live-total strong").inner_text().strip() != "— 件"
                 checks["native_main_forecast"] = True
+                expect(page.locator(".project-button")).to_contain_text("精密加工示范线")
+                cell = page.get_by_role("button", name="聚焦机器人 RB-01")
+                cell.click()
+                expect(page.locator(".identity strong")).to_have_text("六轴工业机器人")
+                page.get_by_role("button", name="人工停机", exact=True).click()
+                expect(cell).to_contain_text("机械臂停机")
+                page.get_by_role("button", name="恢复设备", exact=True).click()
+                expect(cell).to_contain_text("等待来料")
+                checks["native_tending_cell_stop_and_resume"] = True
                 table = page.get_by_label("全部生产预测")
                 assert not table.is_visible()
                 page.locator(".side .forecast-metrics summary").click()
@@ -146,7 +155,7 @@ def verify(exe, online):
                 dialog = page.get_by_role("dialog", name="生产工单")
                 dialog.get_by_role("spinbutton", name="目标数量（件）").fill("24")
                 dialog.get_by_role("button", name="应用调整").click()
-                expect(page.locator(".dispatch-strip button")).to_contain_text("/ 24")
+                expect(page.get_by_role("button", name="查看工单与闭环")).to_contain_text("/ 24")
                 page.get_by_role("button", name="暂停仿真", exact=True).click()
                 checks["native_order_gate_and_live_edit"] = True
                 checks["offline_playback"] = True

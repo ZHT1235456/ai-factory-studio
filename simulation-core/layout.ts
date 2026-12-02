@@ -1,5 +1,14 @@
 import { armPlan, parkedArm, keyOfPlan, type ArmPlan } from './armMotion';
-import { armEnvelopes, distance, envelopes, overlap, support, type XYZ } from './geometry';
+import {
+  armEnvelopes,
+  carrierRadius,
+  distance,
+  envelopes,
+  overlap,
+  support,
+  type WorkStops,
+  type XYZ,
+} from './geometry';
 import { length, planRoute } from './route';
 import { productive, transportLinks, type Device, type Point, type Project } from './project';
 
@@ -17,6 +26,7 @@ export interface Layout {
   edges: Record<string, Interface>;
   issues: LayoutIssue[];
   obstructed: string[];
+  workStops: Record<string, WorkStops>;
 }
 export const edgeKey = (a: string, b: string) => JSON.stringify([a, b]);
 export const horizontalTolerance = 0.08;
@@ -32,6 +42,7 @@ function docks(d: Device, output: boolean, route?: Point[]) {
   return [{ point: support(d, output ? 1 : 0), inner: support(d, output ? 0.98 : 0.02) }];
 }
 export function fitInterface(a: Device, b: Device, routes: Record<string, Point[]>): Interface | string {
+  if (a.robotTended || b.robotTended) return '单工装机床须由机械臂装卸，输送设备不能直接进出夹具';
   const pairs = docks(a, true, routes[a.id]).flatMap((from) =>
     docks(b, false, routes[b.id]).map((to) => ({ from, to })),
   );
@@ -54,7 +65,7 @@ export function fitInterface(a: Device, b: Device, routes: Record<string, Point[
   return { exit: out, entry };
 }
 export function compileLayout(p: Project): Layout {
-  const layout: Layout = { routes: {}, plans: {}, edges: {}, issues: [], obstructed: [] };
+  const layout: Layout = { routes: {}, plans: {}, edges: {}, issues: [], obstructed: [], workStops: {} };
   const links = transportLinks(p);
   const returns = new Set<string>(),
     circuitArms = new Set<string>();
@@ -69,6 +80,42 @@ export function compileLayout(p: Project): Layout {
   const bodies = p.devices.map((d) => ({ d, boxes: envelopes(d) }));
   const blocked = new Set<string>();
   const issue = (devices: string[], message: string) => layout.issues.push({ devices, message });
+  const tendingArms = new Map<string, Set<string>>();
+  for (const machine of p.devices.filter((d) => d.robotTended)) {
+    layout.workStops[machine.id] = { inlet: 0.5, outlet: 0.5 };
+    const feeders = new Set(links.filter(([, b]) => b === machine.id).map(([a]) => a));
+    const receivers = new Set(links.filter(([a]) => a === machine.id).map(([, b]) => b));
+    let connected = false;
+    for (const id of new Set([...feeders, ...receivers])) {
+      if (byId.get(id)?.kind !== 'robot') continue;
+      const machines = tendingArms.get(id) ?? new Set<string>();
+      tendingArms.set(id, machines);
+      if (feeders.has(id) && receivers.has(id)) {
+        machines.add(machine.id);
+        connected = true;
+      } else issue([id, machine.id], '机器人与这台机床需要双向连接');
+    }
+    if (!connected) {
+      blocked.add(machine.id);
+      issue([machine.id], '单工装机床与同一台机器人之间需要双向连接');
+    }
+  }
+  for (const [a, b] of links) {
+    const pick = tendingArms.has(b);
+    if (!pick && !tendingArms.has(a)) continue;
+    const d = byId.get(pick ? a : b)!;
+    if (d.robotTended || d.kind === 'agv' || d.kind === 'robot') continue;
+    const length = Math.hypot(support(d, 1)[0] - support(d, 0)[0], support(d, 1)[2] - support(d, 0)[2]);
+    const margin = carrierRadius + 0.065;
+    if (length < 2 * margin) {
+      blocked.add(d.id);
+      issue([d.id], '机械臂交接台过短，无法完整承托工件');
+    } else {
+      const stops = (layout.workStops[d.id] ??= {});
+      if (pick) stops.outlet = 1 - margin / length;
+      else stops.inlet = margin / length;
+    }
+  }
   for (let i = 0; i < bodies.length; i++) {
     const { d, boxes } = bodies[i];
     if (
@@ -131,6 +178,9 @@ export function compileLayout(p: Project): Layout {
       );
     for (const a of upstream)
       for (const b of downstream) {
+        const machines = tendingArms.get(arm.id);
+        if ((a.robotTended && !machines?.has(a.id)) || (b.robotTended && !machines?.has(b.id))) continue;
+        if (tendingArms.has(arm.id) && !!a.robotTended === !!b.robotTended) continue;
         const circuitTrip = circuitArms.has(keyOfPlan(arm.id, a.id, b.id));
         if (
           !circuitTrip &&
@@ -147,8 +197,14 @@ export function compileLayout(p: Project): Layout {
           issue([a.id, arm.id], '取放不可占用同一工位');
           continue;
         }
-        const pick = a.kind === 'agv' ? support(a, 0.5, layout.routes[a.id].at(-1)) : support(a, 1);
-        const place = b.kind === 'agv' ? support(b, 0.5, layout.routes[b.id][0]) : support(b, 0);
+        const pick =
+          a.kind === 'agv'
+            ? support(a, 0.5, layout.routes[a.id].at(-1))
+            : support(a, layout.workStops[a.id]?.outlet ?? 1);
+        const place =
+          b.kind === 'agv'
+            ? support(b, 0.5, layout.routes[b.id][0])
+            : support(b, layout.workStops[b.id]?.inlet ?? 0);
         const reach = 2.5 * Math.max(arm.width / 1.65, arm.depth / 1.65, arm.height / 2.15) * arm.scale;
         const near = nearby.filter(
           (o) => Math.hypot(o.box.x - arm.x, o.box.z - arm.z) <= reach + Math.hypot(o.box.hx, o.box.hz),
@@ -159,10 +215,25 @@ export function compileLayout(p: Project): Layout {
         ] as const)
           if (d.kind === 'agv' && pos)
             near.push(...armEnvelopes({ ...d, x: pos[0], z: pos[1] }).map((box) => ({ id: d.id, box })));
-        const result = armPlan(arm, a.id, b.id, pick, place, near);
+        const task = b.robotTended ? 'load' : a.robotTended ? 'unload' : undefined;
+        const result = armPlan(
+          arm,
+          a.id,
+          b.id,
+          pick,
+          place,
+          near,
+          p.devices.some((d) => !!d.palletCount),
+          task,
+        );
         if (typeof result === 'string') issue([a.id, arm.id, b.id], result);
         else layout.plans[keyOfPlan(arm.id, a.id, b.id)] = result;
       }
+    if (
+      tendingArms.has(arm.id) &&
+      (!upstream.some((d) => !d.robotTended) || !downstream.some((d) => !d.robotTended))
+    )
+      issue([arm.id], '请为加工单元连接来料位和出料位');
   }
   for (const d of p.devices.filter(productive)) {
     if (d.kind !== 'source' && !links.some((l) => l[1] === d.id)) issue([d.id], '尚未连接上游供料');

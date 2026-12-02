@@ -35,6 +35,7 @@ export interface Part {
   entered: number;
   order?: string;
   tray?: number;
+  finishMachined?: boolean;
   nextStops?: string[];
   reworkStation?: string;
   reworkPasses?: number;
@@ -50,6 +51,8 @@ export interface Unit {
   down: number;
   wait: number;
   completed: number;
+  loads?: number;
+  unloads?: number;
   reason?: string;
   job?: { from: string; to: string; partId: number; elapsed: number };
   exit?: XYZ;
@@ -197,13 +200,15 @@ export class Factory {
       if (d.kind === 'robot')
         this.armPlans.set(
           d.id,
-          Object.values(this.layout.plans).filter(
-            (p) => this.layout.plans[keyOfPlan(d.id, p.from, p.to)] === p,
-          ),
+          Object.values(this.layout.plans).filter((p) => p.robot === d.id),
         );
       if (d.kind === 'conveyor') {
         let total = 0;
-        for (let i = 1; i <= 16; i++) total += distance(support(d, (i - 1) / 16), support(d, i / 16));
+        const stops = this.layout.workStops[d.id];
+        const start = stops?.inlet ?? 0,
+          end = stops?.outlet ?? 1;
+        const at = (i: number) => support(d, start + ((end - start) * i) / 16);
+        for (let i = 1; i <= 16; i++) total += distance(at(i - 1), at(i));
         this.beltLengths.set(d.id, total);
       }
     }
@@ -566,7 +571,8 @@ export class Factory {
         src = this.state.units[j.from],
         dst = this.state.units[j.to];
       if (
-        (j.elapsed < plan.gripAt && (src.repair || src.stopped)) ||
+        (j.elapsed < (plan.task === 'unload' ? plan.fixtureAt![1] : plan.gripAt) &&
+          (src.repair || src.stopped)) ||
         (j.elapsed < plan.releaseAt && (dst.repair || dst.stopped))
       ) {
         this.hold(d, u, '交接工位故障，保持当前关节和工件位置');
@@ -586,6 +592,21 @@ export class Factory {
       }
       if (j.elapsed === plan.releaseAt) {
         this.enqueue(this.byId.get(j.to)!, u.active!, plan.place);
+        if (plan.task) {
+          const counter = plan.task === 'load' ? 'loads' : 'unloads';
+          u[counter] = (u[counter] ?? 0) + 1;
+          this.log(
+            d.id,
+            'process',
+            (plan.task === 'load' ? '装入工装' : '移至出料位') +
+              ' #' +
+              j.partId +
+              ' · ' +
+              plan.from +
+              ' → ' +
+              plan.to,
+          );
+        }
         u.active = null;
         u.completed++;
       }
@@ -712,6 +733,10 @@ export class Factory {
         u.charge = Math.max(0, u.charge - 0.15 - 0.12 * s.action[2]);
       }
       u.remaining = Math.max(0, u.remaining - 1);
+      if (d.robotTended && !u.remaining && u.active.id > 0) {
+        u.active.finishMachined = true;
+        this.log(d.id, 'process', '精加工完成 #' + u.active.id + '，工装等待取件');
+      }
     }
     if (u.remaining > 0 || u.mode !== 'blocked') {
       u.busy++;
@@ -819,7 +844,9 @@ export class Factory {
         d,
         u,
         byArm
-          ? '等待机械臂与下游工位就绪'
+          ? d.robotTended
+            ? '精加工完成，等待机械臂卸料'
+            : '等待机械臂与下游工位就绪'
           : (this.issueFor(d.id) ?? (outputs.length ? '下游工位占用，工件留在出料点' : '出料端尚未连接')),
       );
       return;
@@ -831,7 +858,9 @@ export class Factory {
       };
       choices.sort((a, b) => cost(a) - cost(b));
       const to = choices[0];
-      this.enqueue(to, part, this.layout.edges[edgeKey(d.id, to.id)].exit);
+      const outlet = this.layout.workStops[d.id]?.outlet;
+      const exit = outlet === undefined ? this.layout.edges[edgeKey(d.id, to.id)].exit : support(d, outlet);
+      this.enqueue(to, part, exit);
     }
     this.finish(d, u);
   }

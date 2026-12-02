@@ -19,13 +19,13 @@ import {
   type Mat,
 } from './primitives';
 import type { Device } from '../../../simulation-core/project';
-export function rollerDeck(g: T.Group, width: number, z: number, y = 0.875, depth = 0.48) {
+export function rollerDeck(g: T.Group, width: number, z: number, y = 0.875, depth = 0.48, pitch = 0.15) {
   for (const sign of [-1, 1]) {
     box(g, steel, 0, y - 0.1, z + sign * depth * 0.46, width, 0.13, 0.045);
     for (const x of [-width * 0.38, width * 0.38])
       box(g, silver, x, (y - 0.12) / 2, z + sign * depth * 0.36, 0.06, y - 0.12, 0.06);
   }
-  const n = Math.max(5, Math.ceil(width / 0.15));
+  const n = Math.max(5, Math.ceil(width / pitch));
   for (let i = 0; i < n; i++)
     cyl(g, silver, ((i + 0.5) / n - 0.5) * width, y - 0.04, z, 0.08, depth * 0.87, 'z');
 }
@@ -163,6 +163,10 @@ export function dock(g: T.Group, m: Mat, d: Device) {
   box(g, ink, 0, 0.24, 0, 2.07, 0.29, 1.5, true);
   box(g, m, 0, 0.44, 0, 2.11, 0.16, 1.58, true);
   rollerDeck(g, inbound ? 2.2 : 2.1, 0, 0.875, 0.57);
+  if (inbound && d.palletCount) {
+    box(g, steel, -0.66, 0.69, 0.48, 0.39, 0.33, 0.4);
+    box(g, ink, -0.66, 0.865, 0.48, 0.39, 0.02, 0.4);
+  }
   for (const x of [-0.54, 0.42])
     bin(g, x, 0.52, -0.54, 0.68, inbound ? 0.53 : 0.35, 0.45, inbound ? wood : teal);
   for (const x of [-0.79, 0.79]) box(g, amber, x, 0.69, 0.66, 0.055, 0.34, 0.055);

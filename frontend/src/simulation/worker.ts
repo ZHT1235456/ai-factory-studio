@@ -155,6 +155,7 @@ function load(p: Project, keep = false) {
             d.route,
             d.section,
             d.palletCount,
+            d.robotTended,
             d.kind === 'robot' ? d.cycle : 0,
           ]),
         ]);

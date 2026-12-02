@@ -3,6 +3,16 @@ import { specs, type Device, type Point } from './project';
 export type XYZ = [number, number, number];
 export const partRadius = 0.1;
 export const partHalfHeight = 0.06;
+// Dimensions in metres. The carrier has a locating boss, a seating face and a lifting flange.
+export const carrierSeat = 0.012;
+export const carrierNeck = 0.12;
+export const carrierRadius = 0.134;
+export const carrierLipBase = 0.064;
+export const carrierHeight = 0.073;
+export interface WorkStops {
+  inlet?: number;
+  outlet?: number;
+}
 export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export const between = (a: XYZ, b: XYZ, t: number): XYZ => [
@@ -79,10 +89,12 @@ export function support(d: Device, t: number, origin?: Point): XYZ {
   c[1] += partHalfHeight;
   return c;
 }
-export function stationPoint(d: Device, t: number, entry?: XYZ): XYZ {
+export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops = {}): XYZ {
   t = clamp01(t);
-  const inlet = support(d, 0),
-    outlet = support(d, 1);
+  const start = d.robotTended ? 0.5 : (stops.inlet ?? 0);
+  const end = d.robotTended ? 0.5 : (stops.outlet ?? 1);
+  const inlet = support(d, start),
+    outlet = support(d, end);
   if (t < 0.12 && entry) return between(entry, inlet, smooth(t / 0.12));
   const f = clamp01((t - 0.12) / 0.88);
   if (d.kind === 'cnc') {
@@ -103,7 +115,7 @@ export function stationPoint(d: Device, t: number, entry?: XYZ): XYZ {
         ? mid
         : between(mid, outlet, smooth((f - 0.7) / 0.3));
   }
-  return support(d, f);
+  return support(d, mix(start, end, f));
 }
 export function cncShuttle(t: number) {
   const f = clamp01((t - 0.12) / 0.88);
@@ -225,7 +237,7 @@ export function armEnvelopes(d: Device): Box2[] {
     return Array.from({ length: 12 }, (_, i) => {
       const a = support(d, i / 12),
         b = support(d, (i + 1) / 12);
-      return {
+      const deck = {
         x: (a[0] + b[0]) / 2,
         z: (a[2] + b[2]) / 2,
         hx: Math.hypot(a[0] - b[0], a[2] - b[2]) / 2,
@@ -234,7 +246,15 @@ export function armEnvelopes(d: Device): Box2[] {
         base: 0,
         top: Math.min(a[1], b[1]) - partHalfHeight,
       };
-    });
+      const rails = [-1, 1].map((side) => ({
+        ...deck,
+        x: deck.x + side * Math.sin(deck.yaw) * 0.46 * sz,
+        z: deck.z + side * Math.cos(deck.yaw) * 0.46 * sz,
+        hz: 0.019 * sz,
+        top: Math.max(a[1], b[1]) - partHalfHeight + 0.094 * sy,
+      }));
+      return [deck, ...rails];
+    }).flat();
   }
   if (d.kind === 'source' || d.kind === 'sink')
     return [

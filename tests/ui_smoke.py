@@ -13,7 +13,7 @@ def order_workflow(page, out):
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     dialog = page.get_by_role("dialog", name="生产工单")
     clock = page.locator(".terminal-head > code")
-    summary = page.locator(".dispatch-strip button")
+    summary = page.get_by_role("button", name="查看工单与闭环")
     target = "目标数量（件）"
     button("重置仿真").click()
     button("开工填单").wait_for()
@@ -105,7 +105,7 @@ def smoke():
     worker.start()
     errors = []
     checks = []
-    out = ROOT / "docs/verification/v0.5.0"
+    out = ROOT / "docs/verification/v0.6.0"
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -161,7 +161,7 @@ def smoke():
         expect(switch).not_to_be_checked()
         switch.click()
         expect(switch).to_be_checked()
-        page.locator(".dispatch-strip button").click()
+        page.get_by_role("button", name="查看工单与闭环").click()
         dialog = page.get_by_role("dialog", name="生产闭环")
         dialog.get_by_role("button", name="回路", exact=True).click()
         dialog.get_by_text("返修 · CNC-02", exact=True).wait_for()
@@ -318,7 +318,7 @@ def smoke():
         with page.expect_file_chooser() as picker:
             button("打开项目文件").click()
         picker.value.set_files(str(ROOT / "examples/closed-loop.aifactory"))
-        page.locator(".dispatch-strip button").click()
+        page.get_by_role("button", name="查看工单与闭环").click()
         dialog.get_by_role("button", name="回路", exact=True).click()
         dialog.get_by_role("button", name="编辑", exact=True).first.click()
         number = dialog.get_by_role("spinbutton", name="供给站托盘数")

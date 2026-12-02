@@ -15,6 +15,7 @@ import {
   type Mat,
 } from './primitives';
 import { axes, shifts } from '../../../simulation-core/kinematics';
+import { jawAngle, jawHalfDepth, padBottom, padTop, toolLength } from '../../../simulation-core/gripper';
 export { forward, inverse, interpolate, limits, home } from '../../../simulation-core/kinematics';
 function link(g: T.Object3D, m: Mat, h: number, w: number, z = 0) {
   const s = new T.Shape();
@@ -80,11 +81,24 @@ export function robot(g: T.Group, m: Mat) {
     }
     if (i === 5) {
       cyl(j, steel, 0, 0.035, 0, 0.16, 0.07);
-      box(j, ink, 0, 0.115, 0, 0.25, 0.1, 0.14, true);
+      const tool = group(j, 'parallelGripper', 0, toolLength, 0);
+      const palm = box(tool, ink, 0, -0.16, 0, 0.46, 0.06, 0.14, true);
+      palm.name = 'gripperPalm';
       for (const sign of [-1, 1]) {
-        const finger = group(j, 'finger' + sign, sign * 0.085, 0.16, 0);
-        box(finger, steel, 0, 0.055, 0, 0.035, 0.11, 0.1);
-        box(finger, amber, -sign * 0.015, 0.11, 0, 0.045, 0.035, 0.08);
+        const finger = group(tool, 'finger' + sign, sign * 0.18, 0, 0);
+        const shank = box(finger, steel, sign * 0.019, -0.07, 0, 0.026, 0.14, 0.1);
+        shank.name = 'shank' + sign;
+        const notch = new T.Shape();
+        const face = -Math.tan(jawAngle) * jawHalfDepth;
+        notch.moveTo(sign * face, -jawHalfDepth);
+        notch.lineTo(0, 0);
+        notch.lineTo(sign * face, jawHalfDepth);
+        notch.lineTo(sign * 0.035, jawHalfDepth);
+        notch.lineTo(sign * 0.035, -jawHalfDepth);
+        notch.closePath();
+        const pad = new T.ExtrudeGeometry(notch, { depth: padBottom - padTop, bevelEnabled: false });
+        pad.rotateX(-Math.PI / 2);
+        mesh(finger, pad, amber, 0, padTop, 0).name = 'jawPad' + sign;
       }
     }
   }

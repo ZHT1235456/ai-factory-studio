@@ -4,19 +4,35 @@ import type { Part, Snapshot, Unit } from './engine';
 import { atArm, keyOfPlan, restPose, tip } from './armMotion';
 import { atDistance } from './route';
 import { carrierPosition, loadPosition } from './carrier';
-import { between, clamp01, mix, smooth, stationPoint, support, type XYZ } from './geometry';
+import {
+  between,
+  carrierHeight,
+  carrierSeat,
+  clamp01,
+  deckHeight,
+  mix,
+  partHalfHeight,
+  smooth,
+  stationPoint,
+  support,
+  world,
+  type XYZ,
+} from './geometry';
 
 export interface DevicePose {
   progress: number;
   position: Point;
   joints: number[];
   aperture: number;
+  hasCarrier?: boolean;
+  fixtureClosed?: number;
   phase: string;
 }
 export interface VisiblePart {
   id: number;
   owner: string;
   point: XYZ;
+  finishMachined?: boolean;
 }
 export interface SceneState {
   stations: Record<string, DevicePose>;
@@ -24,18 +40,19 @@ export interface SceneState {
   trays: Map<number, VisiblePart>;
 }
 const progress = (u?: Unit) => (u?.active ? clamp01(1 - u.remaining / u.duration) : 0);
-function beltPoint(d: Device, part: Part, f: number): XYZ {
-  const target = support(d, f);
+function beltPoint(d: Device, part: Part, f: number, layout: Layout): XYZ {
+  const stops = layout.workStops[d.id];
+  const target = support(d, mix(stops?.inlet ?? 0, stops?.outlet ?? 1, f));
   return part.entry && f < 0.12 ? between(part.entry, target, smooth(f / 0.12)) : target;
 }
 function positionOf(d: Device, u: Unit, part: Part, f: number, layout: Layout): XYZ {
-  if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0);
+  if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0, layout);
   if (d.kind === 'agv') return loadPosition(d, layout.routes[d.id], f, part.entry, u.exit);
   if (d.kind === 'robot' && u.job) {
     const plan = layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
     if (plan) return tip(d, atArm(plan, u.job.elapsed).joints);
   }
-  return stationPoint(d, f, part.entry);
+  return stationPoint(d, f, part.entry, layout.workStops[d.id]);
 }
 function partsOf(project: Project, layout: Layout, s: Snapshot) {
   const result = new Map<number, { visible: VisiblePart; part: Part; active: boolean }>();
@@ -45,7 +62,11 @@ function partsOf(project: Project, layout: Layout, s: Snapshot) {
     for (const part of u.active ? [u.active, ...u.queue] : u.queue) {
       const active = u.active === part;
       const point = positionOf(d, u, part, active ? progress(u) : 0, layout);
-      result.set(part.id, { visible: { id: part.id, owner: d.id, point }, part, active });
+      result.set(part.id, {
+        visible: { id: part.id, owner: d.id, point, finishMachined: part.finishMachined },
+        part,
+        active,
+      });
     }
   }
   return result;
@@ -71,12 +92,14 @@ export function sceneState(
         ? {
             ...now.visible,
             owner: alpha < 1 ? old.visible.owner : now.visible.owner,
+            finishMachined: alpha < 1 ? old.visible.finishMachined : now.visible.finishMachined,
             point: between(old.visible.point, now.visible.point, alpha),
           }
         : now.visible,
     );
   }
   for (const [id, old] of previous) if (!current.has(id) && alpha < 1) parts.set(id, old.visible);
+  const fixtures = new Map<string, { closed: number; carrier: boolean }>();
   for (const d of project.devices) {
     const u = after.units[d.id],
       v = before.units[d.id] ?? u;
@@ -95,6 +118,12 @@ export function sceneState(
       phase: '',
     };
     stations[d.id] = pose;
+    if (d.robotTended) {
+      const held = alpha < 1 ? v : u;
+      const payload = held.active ?? held.queue[0];
+      pose.fixtureClosed = payload ? 1 : 0;
+      pose.hasCarrier = !!payload?.tray;
+    }
     if (d.kind === 'agv') {
       const route = layout.routes[d.id];
       if (same) pose.position = carrierPosition(route, f);
@@ -114,6 +143,15 @@ export function sceneState(
           pose.joints = arm.joints;
           pose.aperture = arm.aperture;
           pose.phase = arm.label;
+          pose.hasCarrier = !!(current.get(j.partId) ?? previous.get(j.partId))?.part.tray;
+          if (plan.fixtureAt && plan.task) {
+            const [start, end] = plan.fixtureAt;
+            const closed = smooth((t - start) / (end - start));
+            fixtures.set(plan.task === 'load' ? plan.to : plan.from, {
+              closed: plan.task === 'load' ? closed : 1 - closed,
+              carrier: pose.hasCarrier,
+            });
+          }
           const part = parts.get(j.partId);
           if (part && t >= plan.gripAt && t <= plan.releaseAt) part.point = tip(d, arm.joints);
         }
@@ -122,12 +160,21 @@ export function sceneState(
       for (const item of u.active ? [u.active, ...u.queue] : u.queue) {
         const prev = previous.get(item.id);
         if (prev?.visible.owner === d.id) {
-          parts.get(item.id)!.point = beltPoint(d, item, mix(prev.part.belt ?? 0, item.belt ?? 0, alpha));
+          parts.get(item.id)!.point = beltPoint(
+            d,
+            item,
+            mix(prev.part.belt ?? 0, item.belt ?? 0, alpha),
+            layout,
+          );
         }
       }
     } else if (same) {
       parts.get(u.active!.id)!.point = positionOf(d, u, u.active!, f, layout);
     }
+  }
+  for (const [id, fixture] of fixtures) {
+    stations[id].fixtureClosed = fixture.closed;
+    stations[id].hasCarrier = fixture.carrier;
   }
   // Tray identity survives unloading, reloading and stacking in the source magazine.
   const trayPositions = (s: Snapshot, items: ReturnType<typeof partsOf>) => {
@@ -138,8 +185,8 @@ export function sceneState(
     for (const d of project.devices) {
       const pool = s.trayPools?.[d.id];
       pool?.forEach((id, i) => {
-        const point = support(d, 0);
-        point[1] += i * 0.012;
+        const point = world(d, [-0.66, deckHeight, 0.48]);
+        point[1] += partHalfHeight + i * carrierHeight;
         trays.set(id, { pose: { id, owner: d.id, point } });
       });
     }
@@ -156,13 +203,13 @@ export function sceneState(
       const point = tracking
         ? ([...tracking.point] as XYZ)
         : between(prior.pose.point, item.pose.point, alpha);
-      point[1] -= 0.054;
+      point[1] -= partHalfHeight;
       trays.set(id, { id, owner: alpha < 1 ? prior.pose.owner : item.pose.owner, point });
     }
     for (const [id, part] of parts) {
       if (id < 0) parts.delete(id);
       else if ((previous.get(id) ?? current.get(id))?.part.tray)
-        part.point = [part.point[0], part.point[1] + 0.012, part.point[2]];
+        part.point = [part.point[0], part.point[1] + carrierSeat, part.point[2]];
     }
   }
   return { stations, parts, trays };

@@ -3,7 +3,7 @@ import { snapInput } from '../../../simulation-core/ports';
 import { create } from 'zustand';
 import {
   copy,
-  closedLoopDemo,
+  machineTendingDemo,
   device,
   parseProject,
   scheduledOrders,
@@ -130,7 +130,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   }
   worker.postMessage({ type, revision, ...props });
 }
-const initial = closedLoopDemo();
+const initial = machineTendingDemo();
 export const useStudio = create<State>(() => ({
   p: initial,
   selected: ['CNC-01'],

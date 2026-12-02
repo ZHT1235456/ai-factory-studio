@@ -2,7 +2,7 @@ import { productive, type Device, type Project, type Point } from './project';
 import { support } from './geometry';
 import { fitInterface } from './layout';
 export function port(d: Device, output: boolean): Point {
-  const [x, , z] = support(d, output ? 1 : 0);
+  const [x, , z] = support(d, d.robotTended ? 0.5 : output ? 1 : 0);
   return [x, z];
 }
 export function snapInput(project: Project, d: Device, selection: string[], tolerance = 0.6) {

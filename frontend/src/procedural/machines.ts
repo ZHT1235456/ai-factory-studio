@@ -22,7 +22,7 @@ import {
 import type { Device } from '../../../simulation-core/project';
 export function cnc(g: T.Group, m: Mat, d: Device) {
   feet(g, 2.75, 1.83);
-  rollerDeck(g, 1.4, 1.68, 0.875, 0.48);
+  if (!d.robotTended) rollerDeck(g, 1.4, 1.68, 0.875, 0.48, 0.085);
   for (const x of [-0.52, 0.52]) box(g, steel, x, 0.66, 0.94, 0.08, 0.095, 1.5);
   box(g, ink, 0, 0.25, 0, 3.12, 0.36, 2.16, true);
   box(g, silver, 0, 0.46, 0, 3.1, 0.08, 2.12);
@@ -36,9 +36,15 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   const table = group(g, 'table', 0, 0.85, 0.02);
   box(table, silver, 0, 0.01, 0, 1.12, 0.11, 0.72);
   for (let i = -2; i <= 2; i++) box(table, ink, 0, 0.072, i * 0.13, 1.08, 0.009, 0.018);
-  for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
+  if (d.robotTended) {
+    for (const sign of [-1, 1]) {
+      const jaw = group(table, 'fixtureJaw' + sign, sign * 0.235, 0, 0);
+      box(jaw, steel, 0, 0.146, 0, 0.09, 0.14, 0.28, true);
+      box(jaw, teal, 0, 0.229, 0, 0.074, 0.018, 0.13);
+    }
+  } else for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
   cyl(table, steel, 0, 0.15, 0, 0.34, 0.13);
-  const spindle = group(g, 'spindle', 0, 1.87, -0.08);
+  const spindle = group(g, 'spindle', 0, 1.87, d.robotTended ? -0.046 : -0.08);
   box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
   cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
   cyl(spindle, ink, 0, -0.37, 0, 0.15, 0.12);

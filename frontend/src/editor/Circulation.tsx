@@ -3,12 +3,27 @@ import { change, openOrders, send, set, useStudio } from './store';
 import { Button, Num } from './widgets';
 import { productive, scheduledOrders, type Circuit } from '../../../simulation-core/project';
 import { orderCounts } from '../../../simulation-core/engine';
+import { atArm, keyOfPlan } from '../../../simulation-core/armMotion';
 
 export function DispatchStrip() {
   const s = useStudio(),
     d = s.sim?.dispatch,
     last = d?.last,
     applied = d?.current ?? last;
+  const cells = Object.values(s.layout?.plans ?? {}).filter((p) => p.task === 'load');
+  const cell = cells.find((p) => s.selected.includes(p.robot) || s.selected.includes(p.to)) ?? cells[0];
+  const arm = cell && s.sim?.units[cell.robot],
+    machine = cell && s.sim?.units[cell.to],
+    job = arm?.job;
+  const trip = job && s.layout?.plans[keyOfPlan(cell.robot, job.from, job.to)];
+  let activity = '等待来料';
+  if (arm?.stopped || arm?.repair) activity = '机械臂停机';
+  else if (machine?.stopped || machine?.repair) activity = '机床停机';
+  else if (trip && job)
+    activity =
+      (trip.task === 'unload' ? '下料' : '上料') + ' #' + job.partId + ' · ' + atArm(trip, job.elapsed).label;
+  else if (machine?.active)
+    activity = (machine.remaining ? '机内加工 #' : '工装等待下料 #') + machine.active.id;
   return (
     <section className="dispatch-strip" aria-label="工单与自动调度">
       <div>
@@ -23,7 +38,7 @@ export function DispatchStrip() {
           />
           自动调度
         </label>
-        <button onClick={() => set({ dialog: 'circulation' })}>
+        <button aria-label="查看工单与闭环" onClick={() => set({ dialog: 'circulation' })}>
           工单 {s.sim?.good ?? 0} / {s.p.order} ›
         </button>
       </div>
@@ -47,6 +62,16 @@ export function DispatchStrip() {
         <small>
           {last.t}–{last.t + 12} 秒 · 预计 {last.estimate.toFixed(1)} / 实出 {last.actual} 件
         </small>
+      )}
+      {cell && (
+        <button
+          className="cell-activity"
+          aria-label={'聚焦机器人 ' + cell.robot}
+          onClick={() => set((s) => ({ selected: [cell.robot], focus: s.focus + 1 }))}
+        >
+          <b>{cell.robot}</b> {activity}
+          <span aria-hidden="true"> ›</span>
+        </button>
       )}
     </section>
   );

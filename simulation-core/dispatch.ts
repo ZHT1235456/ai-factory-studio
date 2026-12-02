@@ -1,7 +1,7 @@
 import { Factory, WINDOW, type Action } from './engine';
 import { cem, predict, type Weights } from './model';
 import { layoutContext } from './layoutContext';
-import { closedLoopDemo } from './project';
+import { machineTendingDemo } from './project';
 
 export interface Decision {
   t: number;
@@ -62,7 +62,7 @@ export function controlledTick(f: Factory, w: Weights, context: number[], clock:
   }
 }
 export function acceptanceLine() {
-  const p = closedLoopDemo();
+  const p = machineTendingDemo();
   for (const d of p.devices) {
     d.failure = 0;
     d.quality = 1;

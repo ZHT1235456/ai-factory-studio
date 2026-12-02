@@ -17,6 +17,7 @@ export const shifts = [
   [0, 0.15, 0],
 ];
 export const home = [0, -25, 62, 0, -48, 0];
+export const toolLength = 0.28;
 export function forward(q: number[], origins?: T.Vector3[]) {
   const m = new T.Matrix4();
   for (let i = 0; i < 6; i++) {
@@ -26,7 +27,7 @@ export function forward(q: number[], origins?: T.Vector3[]) {
     a[axes[i]] = 1;
     m.multiply(new T.Matrix4().makeRotationAxis(a, T.MathUtils.degToRad(q[i])));
   }
-  return m.multiply(new T.Matrix4().makeTranslation(0, 0.28, 0));
+  return m.multiply(new T.Matrix4().makeTranslation(0, toolLength, 0));
 }
 /** Damped least squares in task space. Joint coordinates are in degrees. */
 export function inverse(target: T.Vector3, start: number[], travel = 180, orientation?: T.Quaternion) {

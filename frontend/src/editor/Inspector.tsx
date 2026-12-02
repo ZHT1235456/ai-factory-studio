@@ -56,6 +56,8 @@ export function Inspector() {
   const put = (patch: Partial<Device>) => updateDevice(d.id, patch),
     u = sim?.units[d.id];
   const plan = u?.job && layout?.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
+  const tending =
+    d.kind === 'robot' && Object.values(layout?.plans ?? {}).some((plan) => plan.task && plan.robot === d.id);
   const issues = layout?.issues.filter((i) => i.devices.includes(d.id)) ?? [];
   const n = (key: keyof Device, label: string, min: number, max: number, step = 0.1, unit = '') => (
     <Num
@@ -98,6 +100,14 @@ export function Inspector() {
           </div>
         ))}
         {u?.reason && <p className="note">{u.reason}</p>}
+        {tending && (
+          <div className="motion-readout">
+            <small>工件交接记录</small>
+            <strong>
+              已装入 {u?.loads ?? 0} 件 · 已取出 {u?.unloads ?? 0} 件
+            </strong>
+          </div>
+        )}
         {u?.active?.tray && (
           <div className="data-row">
             <span>托盘 P{u.active.tray}</span>
@@ -112,7 +122,10 @@ export function Inspector() {
             <small>
               工件 #{u.job.partId} · {plan.from} → {plan.to}
             </small>
-            <strong>{atArm(plan, u.job.elapsed).label}</strong>
+            <strong>
+              {plan.task === 'load' ? '上料 · ' : plan.task === 'unload' ? '下料 · ' : ''}
+              {atArm(plan, u.job.elapsed).label}
+            </strong>
           </div>
         )}
         <Group name="空间变换">
@@ -126,6 +139,20 @@ export function Inspector() {
         <Group name="工艺参数">
           {productive(d) ? (
             <>
+              {d.kind === 'cnc' && (
+                <label className="stack-label">
+                  工件交接方式
+                  <select
+                    aria-label="工件交接方式"
+                    value={d.robotTended ? 'robot' : 'roller'}
+                    onChange={(e) => put({ robotTended: e.target.value === 'robot' })}
+                  >
+                    <option value="roller">两端滚道进出料</option>
+                    <option value="robot">外置单工装</option>
+                  </select>
+                  {d.robotTended && <small>机床与机械臂双向连接。再将来料台连到臂、臂连到出料台。</small>}
+                </label>
+              )}
               <div className="two">
                 {n('cycle', '工作周期', 1, 3600, 1, 's')}
                 {n('capacity', '缓冲容量', 1, 100, 1, '件')}

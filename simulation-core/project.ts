@@ -53,6 +53,7 @@ export interface Device {
   route: Point[];
   section: Section;
   palletCount?: number;
+  robotTended?: boolean;
 }
 export type Circuit =
   | { kind: 'pallet'; stops: string[] }
@@ -245,6 +246,29 @@ export function closedLoopDemo(): Project {
   ];
   return p;
 }
+export function machineTendingDemo(): Project {
+  const p = closedLoopDemo();
+  p.name = '精密加工示范线';
+  const machine = p.devices.find((d) => d.id === 'CNC-02')!;
+  machine.robotTended = true;
+  machine.name = '精加工中心 · 单工装';
+  machine.z = -3.1;
+  const arm = p.devices.find((d) => d.id === 'RB-01')!;
+  arm.name = '六轴工业机器人';
+  arm.x = -0.28;
+  arm.z = 0.1;
+  arm.yaw = 0;
+  arm.joints = [0, -20, -64, 0, -80, 0];
+  arm.scale = 1.75;
+  const belt = p.devices.find((d) => d.id === 'CV-02')!;
+  belt.width = 3.4;
+  belt.x = 2.8;
+  p.links = p.links.filter(([a, b]) => !(a === machine.id && b === belt.id));
+  p.links.push([machine.id, arm.id], [arm.id, belt.id]);
+  const repair = p.circuits!.find((c) => c.kind === 'rework')!;
+  repair.stops.splice(repair.stops.indexOf(machine.id) + 1, 0, arm.id);
+  return p;
+}
 const bounded = (n: unknown, lo: number, hi: number) =>
   typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
 export function orderTotal(orders: WorkOrder[]) {
@@ -338,6 +362,8 @@ export function parseProject(text: string): Project {
     )
       throw Error('轨迹或缓冲区无效');
     Object.assign(item, d);
+    if (d.robotTended !== undefined && (typeof d.robotTended !== 'boolean' || d.kind !== 'cnc'))
+      throw Error('外置单工装仅适用于数控加工中心');
     if (
       d.palletCount !== undefined &&
       (d.kind !== 'source' || !Number.isInteger(d.palletCount) || !bounded(d.palletCount, 0, 64))
