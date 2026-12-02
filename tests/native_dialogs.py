@@ -45,7 +45,7 @@ def main():
         with sync_playwright() as pw:
             b = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             p = b.contexts[0].pages[0]
-            p.get_by_text("00:03:00", exact=True).first.wait_for()
+            p.get_by_text("00:00:00", exact=True).first.wait_for()
             box = p.get_by_role("spinbutton", name="工作周期", exact=True)
             box.fill("19")
             box.press("Enter")

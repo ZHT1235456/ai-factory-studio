@@ -6,14 +6,18 @@ import {
   closedLoopDemo,
   device,
   parseProject,
+  scheduledOrders,
   specs,
   type Project,
   type Kind,
   type Device,
+  type WorkOrder,
+  type OrderPlan,
 } from '../../../simulation-core/project';
 import type { Snapshot, Factory, Action } from '../../../simulation-core/engine';
 import type { compareDispatch } from '../../../simulation-core/dispatch';
 export type CameraMode = '正交' | '透视' | '俯视' | '第一人称';
+type OrderIntent = 'run' | 'step' | 'edit';
 export interface Branch {
   name: string;
   actions: Action[];
@@ -40,6 +44,11 @@ export interface State {
   projectSession: number;
   metrics: ReturnType<Factory['metrics']> | null;
   playing: boolean;
+  orderConfirmed: boolean;
+  settled: boolean;
+  orderIntent: OrderIntent;
+  orderPending: boolean;
+  orderError: string;
   speed: number;
   times: number[];
   series: number[][];
@@ -73,7 +82,27 @@ export interface State {
 }
 export const worker = new Worker(new URL('../simulation/worker.ts', import.meta.url), { type: 'module' });
 let revision = 0;
+let orderRequest = 0;
+let pendingOrders: { id: number; history?: 'undo' | 'redo' } | undefined;
+export function openOrders(intent?: OrderIntent) {
+  const s = get();
+  set({
+    dialog: 'orders',
+    orderIntent: intent ?? (!s.orderConfirmed || s.settled ? 'run' : 'edit'),
+    orderError: '',
+  });
+}
+export function submitOrders(orders: WorkOrder[], intent: OrderIntent, history?: 'undo' | 'redo') {
+  if (pendingOrders) return;
+  pendingOrders = { id: ++orderRequest, history };
+  set({ orderPending: true, orderError: '' });
+  send('reviseOrders', { request: pendingOrders.id, orders, intent });
+}
 export function send(type: string, props: Record<string, unknown> = {}) {
+  if ((type === 'play' || type === 'step') && (!get().orderConfirmed || get().settled)) {
+    openOrders(type === 'step' ? 'step' : 'run');
+    return;
+  }
   if (type === 'auto' || type === 'action') {
     const enabled = type === 'auto' && !!props.enabled;
     const p = get().p;
@@ -81,6 +110,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   }
   if (type === 'load') {
     revision++;
+    pendingOrders = undefined;
     set({
       upcoming: null,
       outlook: null,
@@ -92,6 +122,10 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       comparison: null,
       comparing: false,
       playing: false,
+      orderConfirmed: false,
+      settled: false,
+      orderPending: false,
+      orderError: '',
     });
   }
   worker.postMessage({ type, revision, ...props });
@@ -113,6 +147,11 @@ export const useStudio = create<State>(() => ({
   guide: false,
   metrics: null,
   playing: false,
+  orderConfirmed: false,
+  settled: false,
+  orderIntent: 'run',
+  orderPending: false,
+  orderError: '',
   speed: 1,
   times: [],
   lanes: {},
@@ -177,8 +216,18 @@ export function change(fn: (p: Project) => void) {
 export function undo(redo = false) {
   const s = get(),
     stack = redo ? s.next : s.past;
-  if (!stack.length) return;
+  if (!stack.length || pendingOrders) return;
   const p = stack.at(-1)!;
+  if (
+    p.devices === s.p.devices &&
+    p.links === s.p.links &&
+    p.circuits === s.p.circuits &&
+    p.name === s.p.name &&
+    p.seed === s.p.seed
+  ) {
+    submitOrders(scheduledOrders(p), 'edit', redo ? 'redo' : 'undo');
+    return;
+  }
   set({
     p,
     dirty: true,
@@ -189,7 +238,7 @@ export function undo(redo = false) {
   });
   send('load', { project: p, keep: true });
 }
-export function adopt(p: Project, path = '', dirty = false, warm = 0) {
+export function adopt(p: Project, path = '', dirty = false) {
   set({
     p,
     projectSession: get().projectSession + 1,
@@ -201,7 +250,7 @@ export function adopt(p: Project, path = '', dirty = false, warm = 0) {
     branches: [],
     selected: p.devices[0] ? [p.devices[0].id] : [],
   });
-  send('load', { project: p, warm });
+  send('load', { project: p });
 }
 export function updateDevice(id: string, patch: Partial<Device>) {
   change((p) => Object.assign(p.devices.find((d) => d.id === id)!, patch));
@@ -270,6 +319,30 @@ export function pick(id: string, multi = false) {
       : [id],
   });
 }
+function syncOrderPlan(plan: OrderPlan, request?: number): Partial<State> {
+  const s = get();
+  const changed = s.p.order !== plan.order || JSON.stringify(s.p.orders) !== JSON.stringify(plan.orders);
+  const patch: Partial<State> = changed
+    ? { p: { ...s.p, ...plan }, dirty: true, branches: [], comparison: null }
+    : {};
+  if (request === undefined || request !== pendingOrders?.id) return patch;
+  const { history } = pendingOrders;
+  pendingOrders = undefined;
+  if (history === 'undo') {
+    patch.past = s.past.slice(0, -1);
+    patch.next = [...s.next, s.p];
+  } else if (history === 'redo') {
+    patch.past = [...s.past, s.p];
+    patch.next = s.next.slice(0, -1);
+  } else {
+    if (changed) {
+      patch.past = [...s.past.slice(-49), s.p];
+      patch.next = [];
+    }
+    if (s.dialog === 'orders') patch.dialog = '';
+  }
+  return { ...patch, orderPending: false, orderError: '' };
+}
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.revision !== undefined && m.revision !== revision) return;
@@ -282,6 +355,8 @@ worker.onmessage = (e) => {
       fraction: m.fraction,
       metrics: m.metrics,
       playing: m.playing,
+      settled: m.settled,
+      orderConfirmed: m.orderConfirmed,
       speed: m.speed,
       times: m.times,
       lanes: m.lanes,
@@ -291,8 +366,14 @@ worker.onmessage = (e) => {
       modelName: m.modelName,
       outlook: m.outlook,
       previous: m.previous,
+      ...(m.orderUpdate ? syncOrderPlan(m.orderUpdate.plan, m.orderUpdate.request) : {}),
     });
   if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
+  if (m.type === 'orderError' && pendingOrders?.id === m.request) {
+    pendingOrders = undefined;
+    set({ orderError: m.message, orderPending: false });
+    if (get().dialog !== 'orders') notify(m.message);
+  }
   if (m.type === 'error') {
     set({ comparing: false });
     notify(m.message);
@@ -305,4 +386,4 @@ worker.onmessage = (e) => {
       uncertainty: m.uncertainty,
     });
 };
-send('load', { project: initial, warm: 180 });
+send('load', { project: initial });

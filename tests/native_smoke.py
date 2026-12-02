@@ -3,10 +3,10 @@
 import argparse, ctypes, hashlib, json, os, shutil, socket, struct, subprocess, tempfile, time, urllib.request, uuid
 from ctypes import wintypes as W
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs/verification/v0.4.0"
+OUT = ROOT / "docs/verification/v0.5.0"
 
 
 def check_image(path):
@@ -93,9 +93,9 @@ def verify(exe, online):
                 )
                 page.set_default_timeout(20000)
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
-                page.get_by_text("00:03:00", exact=True).first.wait_for()
+                page.get_by_text("00:00:00", exact=True).first.wait_for()
                 live = page.get_by_role("region", name="世界模型实时预测")
-                live.get_by_text("当前快照 · 00:03:00").wait_for()
+                live.get_by_text("当前快照 · 00:00:00").wait_for()
                 assert live.locator(".live-total strong").inner_text().strip() != "— 件"
                 checks["native_main_forecast"] = True
                 table = page.get_by_label("全部生产预测")
@@ -136,13 +136,19 @@ def verify(exe, online):
                 page.wait_for_function(
                     "async()=>await window.__TAURI_INTERNALS__.invoke('plugin:window|is_fullscreen')"
                 )
-                assert page.get_by_text("00:03:00", exact=True).count() > 0
+                assert page.get_by_text("00:00:00", exact=True).count() > 0
                 checks["fullscreen_preserves_clock"] = True
                 page.get_by_role("button", name="单步运行", exact=True).click()
-                page.get_by_text("00:03:01", exact=True).first.wait_for()
+                page.get_by_role("button", name="下达并单步").click()
+                page.get_by_text("00:00:01", exact=True).first.wait_for()
                 page.get_by_role("button", name="运行仿真", exact=True).click()
-                time.sleep(1.3)
+                page.get_by_role("button", name="生产工单", exact=True).click()
+                dialog = page.get_by_role("dialog", name="生产工单")
+                dialog.get_by_role("spinbutton", name="目标数量（件）").fill("24")
+                dialog.get_by_role("button", name="应用调整").click()
+                expect(page.locator(".dispatch-strip button")).to_contain_text("/ 24")
                 page.get_by_role("button", name="暂停仿真", exact=True).click()
+                checks["native_order_gate_and_live_edit"] = True
                 checks["offline_playback"] = True
                 page.get_by_role("button", name="世界模型", exact=True).click()
                 page.get_by_text("留出轨迹 · 单步 RMSE", exact=True).wait_for()

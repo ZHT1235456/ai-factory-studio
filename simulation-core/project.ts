@@ -75,6 +75,12 @@ export interface Project {
   circuits?: Circuit[];
   autoDispatch?: boolean;
 }
+export type OrderPlan = Pick<Project, 'order' | 'orders'>;
+export function scheduledOrders(p: OrderPlan): WorkOrder[] {
+  return p.orders?.length
+    ? p.orders
+    : [{ id: 'WO-1', quantity: p.order, priority: 1, release: 0, due: 1800 }];
+}
 export function transportLinks(p: Project): [string, string][] {
   if (!p.circuits?.length) return p.links;
   const edges = new Map(p.links.map((edge) => [JSON.stringify(edge), edge]));
@@ -241,6 +247,25 @@ export function closedLoopDemo(): Project {
 }
 const bounded = (n: unknown, lo: number, hi: number) =>
   typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+export function orderTotal(orders: WorkOrder[]) {
+  if (!Array.isArray(orders) || !orders.length || orders.length > 128) throw Error('请保留 1 至 128 张工单');
+  let total = 0;
+  const ids = new Set<string>();
+  for (const o of orders) {
+    if (!o || typeof o.id !== 'string' || !/^[\p{L}\p{N}_-]{1,50}$/u.test(o.id))
+      throw Error('工单号可用 1 至 50 个汉字、字母、数字、下划线或短横线');
+    if (ids.has(o.id)) throw Error('工单号重复：' + o.id);
+    ids.add(o.id);
+    if (!Number.isInteger(o.quantity) || !bounded(o.quantity, 1, 1000000))
+      throw Error(o.id + ' 的目标数量须为 1 至 100 万之间的整数');
+    if (!bounded(o.priority, 0, 10)) throw Error(o.id + ' 的优先级应在 0 至 10 之间');
+    if (!bounded(o.release, 0, 100000000) || !bounded(o.due, o.release, 100000000))
+      throw Error(o.id + ' 的投料时间和交期须在 0 至 1 亿秒内，交期应等于或晚于投料时间');
+    total += o.quantity;
+  }
+  if (total > 1000000) throw Error('所有工单合计最多 100 万件');
+  return total;
+}
 export function parseProject(text: string): Project {
   const p = JSON.parse(text) as Project;
   if (
@@ -260,27 +285,8 @@ export function parseProject(text: string): Project {
   const ids = new Set<string>();
   if (p.autoDispatch !== undefined && typeof p.autoDispatch !== 'boolean') throw Error('自动调度设置无效');
   if (p.orders !== undefined) {
-    if (
-      !Array.isArray(p.orders) ||
-      p.orders.length > 128 ||
-      new Set(p.orders.map((o) => o.id)).size !== p.orders.length
-    )
-      throw Error('工单列表或编号无效');
-    for (const o of p.orders) {
-      if (
-        !o ||
-        typeof o.id !== 'string' ||
-        !/^[A-Za-z0-9_-]{1,50}$/.test(o.id) ||
-        !Number.isInteger(o.quantity) ||
-        !bounded(o.quantity, 1, 1000000) ||
-        !bounded(o.priority, 0, 10) ||
-        !bounded(o.release, 0, 100000000) ||
-        !bounded(o.due, o.release, 100000000)
-      )
-        throw Error('工单数量、交期或优先级无效');
-    }
-    if (p.orders.length && p.orders.reduce((n, o) => n + o.quantity, 0) !== p.order)
-      throw Error('各工单数量之和需要与订单总数一致');
+    if (!Array.isArray(p.orders)) throw Error('工单列表无效');
+    if (p.orders.length && orderTotal(p.orders) !== p.order) throw Error('各工单数量之和需要与订单总数一致');
   }
   for (const item of p.devices) {
     if (

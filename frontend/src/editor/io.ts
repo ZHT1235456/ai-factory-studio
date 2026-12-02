@@ -94,7 +94,7 @@ export const newProject = (empty = false, practice = false, template?: Project) 
       p.name = practice ? '第一条输送线' : '新建工厂';
       if (practice) p.order = 6;
     }
-    adopt(p, '', true, empty || template ? 0 : 180);
+    adopt(p, '', true);
     set(
       practice
         ? {

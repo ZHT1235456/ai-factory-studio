@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { change, send, set, useStudio } from './store';
+import { change, openOrders, send, set, useStudio } from './store';
 import { Button, Num } from './widgets';
-import { productive, type Circuit } from '../../../simulation-core/project';
+import { productive, scheduledOrders, type Circuit } from '../../../simulation-core/project';
+import { orderCounts } from '../../../simulation-core/engine';
 
 export function DispatchStrip() {
   const s = useStudio(),
@@ -26,7 +27,11 @@ export function DispatchStrip() {
           工单 {s.sim?.good ?? 0} / {s.p.order} ›
         </button>
       </div>
-      {d?.enabled && (
+      <small>
+        已交付 {s.sim?.good ?? 0} · 在制 {s.metrics?.wip ?? 0} · 待投料{' '}
+        {s.p.order - (s.sim?.good ?? 0) - (s.metrics?.wip ?? 0)} 件
+      </small>
+      {s.orderConfirmed && d?.enabled && (
         <small>
           {s.sim?.deliveredAt !== undefined
             ? '工单已交付'
@@ -195,7 +200,7 @@ export function Circulation() {
     snap = s.sim;
   const [tab, T] = useState('工单');
   if (!snap) return null;
-  const rows = s.p.orders?.length ? s.p.orders : [{ id: '', quantity: s.p.order }];
+  const rows = scheduledOrders(s.p);
   const compare = (acceptance: boolean) => {
     set({ comparing: true, comparison: null });
     send('compareDispatch', { acceptance });
@@ -221,18 +226,15 @@ export function Circulation() {
             </thead>
             <tbody>
               {rows.map((o) => {
-                const key = 'order-' + o.id,
-                  issued = o.id ? (snap.issued?.[key] ?? 0) : snap.created,
-                  good = o.id ? (snap.delivered?.[key] ?? 0) : snap.good,
-                  scrap = o.id ? (snap.rejected?.[key] ?? 0) : snap.scrap;
+                const { issued, good, scrap, wip } = orderCounts(s.p, snap, o.id);
                 return (
                   <tr key={o.id}>
-                    <td>{o.id || '当前工单'}</td>
+                    <td>{o.id}</td>
                     <td>{o.quantity}</td>
                     <td>{issued}</td>
                     <td>{good}</td>
                     <td>{scrap}</td>
-                    <td>{issued - good - scrap}</td>
+                    <td>{wip}</td>
                   </tr>
                 );
               })}
@@ -251,8 +253,8 @@ export function Circulation() {
             </p>
           ))}
           <p>在线空盘 {s.loopObservation[23] ?? 0} 只</p>
-          <Button label="打开工单排程" onClick={() => set({ dialog: 'project' })}>
-            工单排程
+          <Button label="编辑生产工单" onClick={() => openOrders()}>
+            {s.orderConfirmed ? '调整工单' : '开工填单'}
           </Button>
         </>
       )}

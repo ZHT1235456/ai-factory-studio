@@ -1,12 +1,16 @@
 import {
   copy,
+  orderTotal,
   productive,
   rng,
+  scheduledOrders,
   transportLinks,
   type Circuit,
   type Device,
+  type OrderPlan,
   type Project,
   type Point,
+  type WorkOrder,
 } from './project';
 import { atDistance, length, carrierBox } from './route';
 import { compileLayout, edgeKey, type Layout } from './layout';
@@ -87,6 +91,27 @@ export interface Snapshot {
   lastEnergy: number;
   lastScrap: number;
   action: Action;
+}
+export function orderCounts(plan: OrderPlan, s: Snapshot | null, id: string) {
+  const legacy = !plan.orders?.length && id === scheduledOrders(plan)[0].id;
+  const key = 'order-' + id;
+  const issued = (legacy ? s?.created : s?.issued?.[key]) ?? 0,
+    good = (legacy ? s?.good : s?.delivered?.[key]) ?? 0,
+    scrap = (legacy ? s?.scrap : s?.rejected?.[key]) ?? 0;
+  return { issued, good, scrap, wip: issued - good - scrap };
+}
+export function validateOrderChange(plan: OrderPlan, s: Snapshot | null, orders: WorkOrder[]) {
+  const total = orderTotal(orders);
+  const targets = new Map(orders.map((o) => [o.id, o.quantity]));
+  for (const o of scheduledOrders(plan)) {
+    const { issued, good, wip } = orderCounts(plan, s, o.id);
+    if (!issued) continue;
+    const target = targets.get(o.id);
+    if (target === undefined) throw Error(o.id + ' 已有投料记录，请保留原工单号');
+    if (target < good + wip)
+      throw Error(o.id + ' 已交付 ' + good + ' 件、在制 ' + wip + ' 件，目标至少为 ' + (good + wip) + ' 件');
+  }
+  return total;
 }
 export const defaultAction: Action = [0.5, 0.5, 0.5];
 export const WINDOW = 12;
@@ -281,6 +306,49 @@ export class Factory {
     const e = this.state.events;
     e.push({ t: this.state.t, id, type, message });
     if (e.length > 120) e.shift();
+  }
+  reviseOrders(orders: WorkOrder[], firstIssue = false) {
+    const s = this.state;
+    const total = validateOrderChange(this.p, s, orders);
+    const before = scheduledOrders(this.p);
+    if (!firstIssue && this.p.orders?.length && JSON.stringify(before) === JSON.stringify(orders)) return;
+    if (!this.p.orders?.length && s.created) {
+      // Older single-order projects did not label their products or maintain per-order ledgers.
+      const id = before[0].id,
+        key = 'order-' + id;
+      s.issued = { [key]: s.created };
+      s.delivered = { [key]: s.good };
+      s.rejected = { [key]: s.scrap };
+      for (const u of Object.values(s.units))
+        for (const part of u.active ? [...u.queue, u.active] : u.queue) if (part.id > 0) part.order = id;
+    }
+    this.p.order = total;
+    this.p.orders = copy(orders);
+    if (total > s.good) delete s.deliveredAt;
+    else s.deliveredAt ??= s.t;
+    if (firstIssue || JSON.stringify(before) !== JSON.stringify(orders)) {
+      if (s.dispatch) delete s.dispatch.current;
+      const removed = before.filter((o) => !orders.some((n) => n.id === o.id));
+      if (!firstIssue) for (const o of removed) this.log(o.id, 'system', '撤下未投料工单');
+      for (const o of orders) {
+        const old = before.find((n) => n.id === o.id);
+        if (!firstIssue && old && JSON.stringify(old) === JSON.stringify(o)) continue;
+        this.log(
+          o.id,
+          'system',
+          (firstIssue || !old ? '下达工单' : '调整工单') +
+            ' · ' +
+            o.quantity +
+            ' 件 · 优先级 ' +
+            o.priority +
+            ' · ' +
+            o.release +
+            ' 秒可投料 · ' +
+            o.due +
+            ' 秒交付',
+        );
+      }
+    }
   }
   setStopped(id: string, stopped: boolean) {
     const u = this.state.units[id];

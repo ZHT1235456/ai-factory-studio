@@ -1,5 +1,10 @@
 import { Factory, WINDOW, type Snapshot, type Action } from '../../../simulation-core/engine';
-import { parseProject, usesCirculation, type Project } from '../../../simulation-core/project';
+import {
+  parseProject,
+  usesCirculation,
+  type OrderPlan,
+  type Project,
+} from '../../../simulation-core/project';
 import { layoutTrajectory, loopTrajectory } from '../../../simulation-core/data';
 import { layoutContext } from '../../../simulation-core/layoutContext';
 import { cem, rollout, type Weights } from '../../../simulation-core/model';
@@ -16,6 +21,7 @@ import {
 } from '../../../simulation-core/dispatch';
 interface Frame {
   s: Snapshot;
+  plan: OrderPlan;
   observation: number[];
   previous: number[];
   anchor: number[];
@@ -25,6 +31,7 @@ let context: number[] = [];
 let preview: Factory;
 let sim: Factory,
   playing = false,
+  orderConfirmed = false,
   speed = 1,
   last = performance.now(),
   fraction = 0,
@@ -36,6 +43,7 @@ let override: { name: string; weights: Weights } | undefined;
 function frame(): Frame {
   return {
     s: sim.get_state(),
+    plan: { order: sim.p.order, orders: sim.p.orders },
     observation: observation(sim, weights),
     previous: [...clock.previous],
     anchor: [...clock.anchor],
@@ -51,7 +59,7 @@ function rollingObservation(index: number) {
   obs[10] = current.s.scrap - start.s.scrap;
   return obs;
 }
-function publish() {
+function publish(orderUpdate?: { plan: OrderPlan; request?: number }) {
   if (!sim) return;
   let upcoming: Snapshot | null = null;
   if (playing || fraction > 0) {
@@ -74,6 +82,9 @@ function publish() {
     fraction,
     metrics: sim.metrics(),
     playing,
+    orderConfirmed,
+    settled: sim.settled(),
+    orderUpdate,
     speed,
     times: frames.map((f) => f.s.t),
     observations: observation(sim, weights),
@@ -106,8 +117,9 @@ function step() {
   cursor = frames.length - 1;
   if (sim.settled()) playing = false;
 }
-function load(p: Project, warm = 0, keep = false) {
+function load(p: Project, keep = false) {
   const old = sim;
+  orderConfirmed = keep && orderConfirmed;
   sim = new Factory(p);
   weights = override?.weights ?? (usesCirculation(p) ? loopWeights : baseWeights);
   preview = new Factory(sim.p, undefined, sim.layout);
@@ -158,18 +170,42 @@ function load(p: Project, warm = 0, keep = false) {
   if (!carried) clock = windowClock(sim, weights);
   frames = [frame()];
   cursor = 0;
-  for (let i = 0; i < warm; i++) step();
   publish();
 }
 self.onmessage = (e) => {
   const m = e.data;
+  if (m.type !== 'load' && m.revision !== undefined && m.revision !== revision) return;
   try {
     switch (m.type) {
       case 'load':
         revision = m.revision;
-        load(parseProject(JSON.stringify(m.project)), m.warm ?? 0, m.keep);
+        load(parseProject(JSON.stringify(m.project)), m.keep);
         break;
+      case 'reviseOrders': {
+        advanceClock();
+        const firstIssue = !orderConfirmed && m.intent !== 'edit';
+        const oldOrders = sim.p.orders;
+        sim.reviseOrders(m.orders, firstIssue);
+        orderConfirmed ||= firstIssue;
+        const plan = { order: sim.p.order, orders: sim.p.orders };
+        Object.assign(preview.p, plan);
+        if (sim.state.t === 0) clock = windowClock(sim, weights);
+        if (oldOrders !== sim.p.orders && cursor < frames.length - 1) frames.splice(cursor + 1);
+        frames[cursor] = frame();
+        if (m.intent === 'step') {
+          playing = false;
+          fraction = 0;
+          step();
+        } else if (m.intent === 'run' || sim.settled()) {
+          playing = !sim.settled();
+          fraction = 0;
+        }
+        last = performance.now();
+        publish({ plan, request: m.request });
+        break;
+      }
       case 'play':
+        if (!orderConfirmed) break;
         advanceClock();
         playing = !playing && !sim.settled();
         last = performance.now();
@@ -181,6 +217,7 @@ self.onmessage = (e) => {
         publish();
         break;
       case 'step':
+        if (!orderConfirmed) break;
         playing = false;
         fraction = 0;
         step();
@@ -195,9 +232,13 @@ self.onmessage = (e) => {
         playing = false;
         fraction = 0;
         cursor = idx;
+        const plan = frames[idx].plan;
+        const changedPlan = sim.p.orders !== plan.orders || sim.p.order !== plan.order;
+        Object.assign(sim.p, plan);
+        Object.assign(preview.p, plan);
         sim.set_state(frames[idx].s);
         clock = { previous: [...frames[idx].previous], anchor: [...frames[idx].anchor] };
-        publish();
+        publish(changedPlan ? { plan } : undefined);
         break;
       }
       case 'fault':
@@ -306,7 +347,15 @@ self.onmessage = (e) => {
       }
     }
   } catch (error) {
-    postMessage({ type: 'error', message: String(error) });
+    if (m.type === 'reviseOrders') {
+      publish();
+      postMessage({
+        type: 'orderError',
+        request: m.request,
+        revision,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } else postMessage({ type: 'error', revision, message: String(error) });
   }
 };
 function advanceClock() {

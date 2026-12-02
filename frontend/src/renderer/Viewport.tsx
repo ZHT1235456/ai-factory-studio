@@ -256,7 +256,7 @@ function Scene() {
     camera.position.add(step);
     orbit.current.target.add(step);
   });
-  const platform = useMemo(() => floor(p, physical?.routes), [p, physical]),
+  const platform = useMemo(() => floor(p, physical?.routes), [p.devices, physical]),
     orbit = useRef<OrbitControls | null>(null),
     gizmo = useRef<TransformControls | null>(null),
     phys = useRef<Physics | null>(null),
@@ -316,7 +316,7 @@ function Scene() {
       lines.add(l);
     }
     return lines;
-  }, [paths, p, physical]);
+  }, [paths, p.devices, p.links, p.circuits, physical]);
   useEffect(
     () => () => {
       markers.traverse((o) => {
@@ -379,7 +379,7 @@ function Scene() {
       overlay.add(mark);
     }
     return overlay;
-  }, [branches, mode, p]);
+  }, [branches, mode, p.devices]);
   useEffect(
     () => () => {
       forecast.traverse((o) => {
@@ -695,7 +695,7 @@ function Scene() {
       }
       loose.current = [];
     };
-  }, [p, scene]);
+  }, [p.devices, scene]);
   const lastPhysics = useRef(-1);
   useFrame((_, dt) => {
     orbit.current?.update();

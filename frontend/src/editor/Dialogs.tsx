@@ -14,7 +14,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
-import { useStudio, get, set, send, change, notify } from './store';
+import { useStudio, get, set, send, change, notify, openOrders } from './store';
 import { desktop, open, newProject, recover, resolveGuard, closeApp, save, exportText } from './io';
 import { useLab, connect, disconnect, request, loadModel } from '../worldmodel/client';
 import { capture } from '../renderer/Viewport';
@@ -57,7 +57,11 @@ export function Dialogs() {
       import('../../../docs/licenses/third-party.txt?raw').then((m) => showNotices(m.default));
   }, [dialog]);
   if (!dialog) return null;
-  const close = () => (dialog === 'unsaved' ? void resolveGuard('cancel') : set({ dialog: '' }));
+  const close = () => {
+    if (dialog === 'orders' && get().orderPending) return;
+    if (dialog === 'unsaved') void resolveGuard('cancel');
+    else set({ dialog: '' });
+  };
   const action = async (fn: () => unknown) => {
     B(true);
     try {
@@ -71,6 +75,7 @@ export function Dialogs() {
   const titles: Record<string, string> = {
     project: '项目管理',
     circulation: '生产闭环',
+    orders: '生产工单',
     guide: '新手向导',
     unsaved: '保存项目修改？',
     exit: '退出 AI Factory Studio？',
@@ -88,13 +93,33 @@ export function Dialogs() {
         if (e.currentTarget === e.target && dialog !== 'unsaved') close();
       }}
     >
-      <section className="dialog" role="dialog" aria-modal="true" aria-label={titles[dialog]}>
+      <section
+        className={'dialog' + (dialog === 'orders' ? ' orders-dialog' : '')}
+        role="dialog"
+        aria-modal="true"
+        aria-label={titles[dialog]}
+        onKeyDown={(e) => {
+          if (dialog !== 'orders' || e.key !== 'Tab') return;
+          const nodes = e.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled');
+          const first = nodes[0],
+            last = nodes[nodes.length - 1];
+          if (e.shiftKey && e.target === first) {
+            e.preventDefault();
+            last?.focus();
+          }
+          if (!e.shiftKey && e.target === last) {
+            e.preventDefault();
+            first?.focus();
+          }
+        }}
+      >
         <header>
           <h2>{titles[dialog]}</h2>
           <Button label="关闭对话框" icon={X} onClick={close} />
         </header>
         <div className="dialog-body">
           {dialog === 'circulation' && <Circulation />}
+          {dialog === 'orders' && <Orders />}
           {dialog === 'guide' && (
             <div className="guide-intro">
               <h3>搭一条能出件的输送线</h3>
@@ -183,20 +208,10 @@ export function Dialogs() {
                     })
                   }
                 />
-                <Num
-                  label="订单数量"
-                  min={1}
-                  max={1000000}
-                  step={1}
-                  value={p.order}
-                  onChange={(v) =>
-                    change((d) => {
-                      d.order = v;
-                    })
-                  }
-                />
               </div>
-              <Orders />
+              <Button label="编辑生产工单" onClick={() => openOrders()}>
+                生产工单 · {p.order} 件
+              </Button>
               <Button label="工单交付与回路配置" onClick={() => set({ dialog: 'circulation' })}>
                 工单交付与回路配置
               </Button>
@@ -407,7 +422,9 @@ export function Dialogs() {
                   <label className="stack-label">
                     训练集
                     <select value={dataset} onChange={(e) => D(e.target.value)}>
-                      {lab.status?.datasets.map((v) => <option key={v}>{v}</option>)}
+                      {lab.status?.datasets.map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
                     </select>
                   </label>
                   <div className="two">

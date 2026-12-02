@@ -4,9 +4,92 @@ import json, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from functools import partial
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def order_workflow(page, out):
+    button = lambda name: page.get_by_role("button", name=name, exact=True)
+    dialog = page.get_by_role("dialog", name="生产工单")
+    clock = page.locator(".terminal-head > code")
+    summary = page.locator(".dispatch-strip button")
+    target = "目标数量（件）"
+    button("重置仿真").click()
+    button("开工填单").wait_for()
+    page.get_by_label("时间倍率").select_option("1")
+    page.locator(".viewport-head strong").click()
+    page.keyboard.press("Space")
+    dialog.get_by_role("spinbutton", name=target).fill("9")
+    button("取消").click()
+    assert clock.inner_text() == "00:00:00"
+    assert "/ 20" in summary.inner_text()
+    button("开工填单").click()
+    first = dialog.get_by_role("group").first
+    first.get_by_role("textbox", name="工单号").fill("试制-A")
+    first.get_by_role("spinbutton", name=target).fill("8")
+    first.get_by_role("spinbutton", name="可投料时间（秒）").fill("30")
+    page.screenshot(path=str(out / "order-start.png"))
+    button("下达并开工").click()
+    button("暂停仿真").click()
+    assert "在制 0" in page.locator(".dispatch-strip").inner_text()
+    page.get_by_label("时间倍率").select_option("8")
+    button("运行仿真").click()
+    page.wait_for_function("Number(document.querySelector('.kpis > div:nth-child(2) b').innerText.match(/\\d+/)[0]) >= 2")
+    button("生产工单").click()
+    stamp = clock.inner_text()
+    page.wait_for_function("v => document.querySelector('.terminal-head > code').textContent !== v", arg=stamp)
+    assert first.get_by_role("textbox", name="工单号").get_attribute("readonly") is not None
+    first.get_by_role("spinbutton", name=target).fill("1")
+    button("应用调整").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("目标至少")
+    first.get_by_role("spinbutton", name=target).fill("12")
+    button("添加工单").click()
+    rush = dialog.get_by_role("group").nth(1)
+    rush.get_by_role("textbox", name="工单号").fill("RUSH")
+    rush.get_by_role("spinbutton", name=target).fill("2")
+    rush.get_by_role("spinbutton", name="优先级（0–10）").fill("10")
+    page.screenshot(path=str(out / "order-live.png"))
+    button("应用调整").click()
+    expect(summary).to_contain_text("/ 14")
+    button("暂停仿真").click()
+    button("运行仿真").wait_for()
+    paused = clock.inner_text()
+    button("生产工单").click()
+    first.get_by_role("spinbutton", name=target).fill("13")
+    button("应用调整").click()
+    expect(summary).to_contain_text("/ 15")
+    assert clock.inner_text() == paused and button("运行仿真").is_visible()
+    button("撤销 Ctrl+Z").click()
+    expect(summary).to_contain_text("/ 14")
+    button("重做 Ctrl+Y").click()
+    expect(summary).to_contain_text("/ 15")
+    assert clock.inner_text() == paused
+    slider = page.get_by_role("slider", name="仿真回放时间")
+    slider.press("Home")
+    expect(summary).to_contain_text("/ 8")
+    assert clock.inner_text() == "00:00:00"
+    slider.press("End")
+    expect(summary).to_contain_text("/ 15")
+    assert clock.inner_text() == paused
+    page.get_by_label("时间倍率").select_option("64")
+    button("运行仿真").click()
+    button("追加工单").wait_for(timeout=65000)
+    assert "15 / 15" in summary.inner_text()
+    button("追加工单").click()
+    button("添加工单").click()
+    button("追加并开工").click()
+    button("追加工单").wait_for(timeout=65000)
+    assert "16 / 16" in summary.inner_text()
+    button("重置仿真").click()
+    button("开工填单").wait_for()
+    assert "0 / 16" in summary.inner_text()
+    assert clock.inner_text() == "00:00:00"
+    with page.expect_download() as saved:
+        button("保存项目 Ctrl+S").click()
+    project = json.loads(Path(saved.value.path()).read_text(encoding="utf8"))
+    assert project["order"] == 16
+    assert [(o["id"], o["quantity"]) for o in project["orders"]] == [("试制-A", 13), ("RUSH", 2), ("WO-1", 1)]
 
 
 def smoke():
@@ -21,7 +104,7 @@ def smoke():
     worker.start()
     errors = []
     checks = []
-    out = ROOT / "docs/verification/v0.4.0"
+    out = ROOT / "docs/verification/v0.5.0"
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -51,7 +134,7 @@ def smoke():
             wait_until="networkidle",
             timeout=90000,
         )
-        page.get_by_text("00:03:00", exact=True).first.wait_for(timeout=30000)
+        page.get_by_text("00:00:00", exact=True).first.wait_for(timeout=30000)
         page.wait_for_function(
             "document.querySelector('.render-surface canvas')?.width > 500"
         )
@@ -69,12 +152,14 @@ def smoke():
         page.locator(".forecast-metrics summary").click()
         live = page.get_by_role("region", name="世界模型实时预测")
         assert live.locator(".live-total strong").inner_text().strip() != "— 件"
-        live.get_by_text("当前快照 · 00:03:00").wait_for()
+        live.get_by_text("当前快照 · 00:00:00").wait_for()
         assert live.locator(".live-windows span").count() == 4
         switch = page.get_by_role("switch", name="自动调度")
         assert switch.is_checked()
-        switch.uncheck()
-        switch.check()
+        switch.click()
+        expect(switch).not_to_be_checked()
+        switch.click()
+        expect(switch).to_be_checked()
         page.locator(".dispatch-strip button").click()
         dialog = page.get_by_role("dialog", name="生产闭环")
         dialog.get_by_role("button", name="回路", exact=True).click()
@@ -90,13 +175,14 @@ def smoke():
         checks.append("automatic dispatch switch, physical routes, same-snapshot 20-good acceptance")
         assert not page.locator(".webgl-error").count()
         page.get_by_role("button", name="单步运行", exact=True).click()
-        page.get_by_text("00:03:01", exact=True).first.wait_for()
+        page.get_by_role("button", name="下达并单步", exact=True).click()
+        page.get_by_text("00:00:01", exact=True).first.wait_for()
         checks.append("single step")
-        live.get_by_text("当前快照 · 00:03:01").wait_for()
+        live.get_by_text("当前快照 · 00:00:01").wait_for()
         page.get_by_role("button", name="运行仿真", exact=True).click()
         live.get_by_text("实时推演", exact=False).wait_for()
         page.wait_for_function(
-            "!document.querySelector('.live-model-title small').textContent.includes('00:03:01')"
+            "!document.querySelector('.live-model-title small').textContent.includes('00:00:01')"
         )
         page.get_by_role("button", name="暂停仿真", exact=True).click()
         checks.append(
@@ -168,6 +254,7 @@ def smoke():
             guide.get_by_role("button", name=name, exact=True).click()
         page.get_by_text("端口水平间距", exact=False).first.wait_for()
         guide.get_by_role("button", name="运行并观察堵塞").click()
+        button("下达并开工").click()
         guide.get_by_role("button", name="对齐出口入口").wait_for(timeout=45000)
         page.screenshot(path=str(out / "guide.png"))
         guide.get_by_role("button", name="对齐出口入口").click()
@@ -240,6 +327,11 @@ def smoke():
         dialog.get_by_role("button", name="工单", exact=True).click()
         dialog.get_by_text("IN-01 可用托盘 4 / 4",exact=False).wait_for()
         checks.append("authored pallet circuit restarts with the saved stock count")
+        dialog.get_by_role("button", name="关闭对话框").click()
+        page.get_by_role("button", name="时间轴", exact=True).click()
+        order_workflow(page, out)
+        checks.extend(["first-run confirmation and cancellation", "live edits, rush order and in-flight minimum",
+                       "paused edits, undo, redo and revision-aware replay", "settlement, additional batch and reset"])
         browser.close()
     http.shutdown()
     (out / "ui-tests.json").write_text(

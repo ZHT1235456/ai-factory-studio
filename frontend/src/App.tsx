@@ -38,6 +38,7 @@ import {
   PanelBottomOpen,
   Keyboard,
   Clock3,
+  ClipboardList,
   Boxes,
   Gauge,
   Zap,
@@ -53,7 +54,7 @@ import { ModelPanel } from './worldmodel/Panel';
 import { ForecastMetrics } from './worldmodel/ForecastMetrics';
 import { Dialogs } from './editor/Dialogs';
 import { useLab, initModel } from './worldmodel/client';
-import { useStudio, get, set, send, undo, duplicate, removeSelected, notify } from './editor/store';
+import { useStudio, get, set, send, undo, duplicate, removeSelected, notify, openOrders } from './editor/store';
 import {
   closeApp,
   full,
@@ -128,6 +129,7 @@ export default function App() {
       if (key === 'escape') {
         e.preventDefault();
         if (state.dialog) {
+          if (state.dialog === 'orders' && state.orderPending) return;
           if (state.dialog === 'unsaved') await resolveGuard('cancel');
           else set({ dialog: '' });
           return;
@@ -324,13 +326,15 @@ export default function App() {
           <Button icon={Redo2} label="重做 Ctrl+Y" disabled={!s.next.length} onClick={() => undo(true)} />
         </div>
         <div className="playback">
+          <Button icon={ClipboardList} label="生产工单" onClick={() => openOrders()}>工单</Button>
           <Button
             className={s.playing ? 'run running' : 'run'}
             icon={s.playing ? Pause : Play}
-            label={s.playing ? '暂停仿真' : '运行仿真'}
+            label={s.playing ? '暂停仿真' : !s.orderConfirmed ? '开工填单' : s.settled ? '追加工单' : '运行仿真'}
+            disabled={!s.sim}
             onClick={() => send('play')}
           >
-            {s.playing ? '暂停' : '运行'}
+            {s.playing ? '暂停' : !s.orderConfirmed ? '开工填单' : s.settled ? '追加工单' : '运行'}
           </Button>
           <Button icon={SkipForward} label="单步运行" onClick={() => send('step')} />
           <Button icon={RotateCcw} label="重置仿真" onClick={() => send('reset')} />
@@ -405,7 +409,7 @@ export default function App() {
             <div className="viewport-label">
               <div className="view-mode">
                 <i className={'dot ' + (s.playing ? 'busy' : 'ready')} />
-                {s.playing ? '仿真运行中' : '仿真已暂停'}
+                {!s.orderConfirmed ? '待下达工单' : s.settled ? '本批已收工' : s.playing ? '仿真运行中' : '仿真已暂停'}
               </div>
               <h1>{s.p.name}</h1>
             </div>

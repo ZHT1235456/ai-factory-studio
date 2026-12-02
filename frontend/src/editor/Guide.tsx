@@ -130,7 +130,7 @@ export function Guide() {
     body =
       stopped || tested
         ? '工件留在输送带末端。可以移动出口，或按下方按钮把出口入口对齐带面。'
-        : issue.message + '。运行后，观察第一件工件在哪儿停住。';
+        : issue.message + '。点击运行，下达练习工单，观察第一件工件在哪儿停住。';
     const immediate = stopped || tested || layout?.obstructed.includes(belt!.id);
     button = immediate ? '对齐出口入口' : playing ? '等待工件到达带尾' : '运行并观察堵塞';
     act = immediate ? () => fit() : run;
@@ -143,7 +143,7 @@ export function Guide() {
   } else if (!finished) {
     stage = 4;
     title = '让第一件成品出库';
-    body = '交接已对齐。点击运行，看工件经过输送带和出口，底部的成品产量会增加。';
+    body = '交接已对齐。运行练习线后，看工件经过输送带和出口，底部的成品产量会增加。';
     button = playing ? '正在输送' : '运行练习线';
     act = run;
   } else {

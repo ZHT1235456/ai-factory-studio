@@ -1281,9 +1281,98 @@ h4 small {
   overflow-wrap: anywhere;
   font: 10px/1.55 var(--mono);
 }
-.order-block {
-  padding: 4px 0 8px;
-  border-bottom: 1px solid var(--line);
+.orders-dialog {
+  width: min(620px, 94vw);
+}
+.orders-dialog .dialog-body {
+  padding: 0;
+  overflow: hidden;
+}
+.order-form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(76vh, 700px);
+}
+.order-context, .order-card-head, .order-footer, .order-counts, .order-context span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.order-context, .order-card-head {
+  justify-content: space-between;
+}
+.order-context {
+  padding: 15px 18px 4px;
+}
+.order-context span, .order-hint, .order-counts, .order-footer > span {
+  color: #b1c0c7;
+  font-size: 11px;
+}
+.order-context span, .order-counts b, .order-footer b {
+  font-variant-numeric: tabular-nums;
+}
+.order-hint {
+  padding: 0 18px 12px;
+  line-height: 1.6;
+}
+.order-list {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0 18px 12px;
+}
+.order-card {
+  margin: 0 0 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  min-width: 0;
+}
+.order-card-head label, .order-fields label {
+  display: flex;
+  gap: 5px;
+  color: #b8c7ce;
+  font-size: 11px;
+}
+.order-card-head label {
+  align-items: center;
+  gap: 10px;
+}
+.order-card input {
+  font: 13px var(--mono);
+  color: #e0e8eb;
+}
+.order-card-head input { width: 15ch; }
+.order-card-head input:read-only { background: transparent; border-color: transparent; }
+.order-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 11px 0 14px;
+}
+.order-fields label { flex-direction: column; }
+.order-progress {
+  height: 4px;
+  background: #36444c;
+  display: flex;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.order-progress i:first-child { background: var(--cyan); }
+.order-progress i + i { background: var(--amber); }
+.order-counts { flex-wrap: wrap; margin-top: 6px; gap: 5px 15px; }
+.order-counts span:first-child b { color: var(--cyan); }
+.order-counts span:nth-child(2) b { color: var(--amber); }
+.order-footer {
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+}
+.order-footer > span { margin-right: auto; }
+.order-error { color: #f3bb7e; padding: 6px 18px; }
+.order-error button { color: inherit; text-decoration: underline; }
+@media (max-width: 540px) {
+  .order-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-context { align-items: flex-start; flex-direction: column; }
 }
 
 .guide-intro h3,
