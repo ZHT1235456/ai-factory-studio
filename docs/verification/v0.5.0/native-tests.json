@@ -1,0 +1,21 @@
+{
+  "native_main_forecast": true,
+  "native_forecast_details": true,
+  "native_guide_and_physical_checks": true,
+  "origin": "http://tauri.localhost/",
+  "native_fullscreen_at_launch": true,
+  "windowed_with_decorations": true,
+  "fullscreen_preserves_clock": true,
+  "native_order_gate_and_live_edit": true,
+  "offline_playback": true,
+  "offline_checkpoint_inference": true,
+  "offline_topology_checkpoint": true,
+  "native_autosave": true,
+  "unsaved_close_guard": true,
+  "native_exit": true,
+  "isolated_directory_files": [
+    "AI-Factory-Studio.exe"
+  ],
+  "sha256": "144503cc7953b41533b1c2fbbeba701ab46c4447bfbc2784320401efb7b0ed4b",
+  "page_errors": []
+}

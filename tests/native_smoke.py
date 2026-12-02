@@ -183,7 +183,9 @@ def verify(exe, online):
                 )
                 page.wait_for_timeout(750)
                 recovery = user / "recovery.json"
-                assert json.loads(recovery.read_text(encoding="utf8"))["dirty"]
+                saved = json.loads(recovery.read_text(encoding="utf8"))
+                assert saved["dirty"] and saved["p"]["order"] == 24
+                assert [(o["id"], o["quantity"]) for o in saved["p"]["orders"]] == [("WO-20", 24)]
                 checks["native_autosave"] = True
                 page.get_by_role("button", name="关闭软件", exact=True).click()
                 page.get_by_role("dialog", name="保存项目修改？").wait_for()
