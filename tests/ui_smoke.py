@@ -97,7 +97,7 @@ def recover_unsaved_project(page):
     page.wait_for_function('([k,n]) => JSON.parse(localStorage.getItem(k))?.p.name === n', arg=[key,previous])
 
 
-def order_workflow(page, out):
+def order_workflow(page, out, settlement_timeout=65000):
     button = lambda name: page.get_by_role("button", name=name, exact=True)
     dialog = page.get_by_role("dialog", name="生产工单")
     clock = page.locator(".terminal-head > code")
@@ -162,7 +162,7 @@ def order_workflow(page, out):
     assert clock.inner_text() == paused
     page.get_by_label("时间倍率").select_option("64")
     button("运行仿真").click()
-    button("追加工单").wait_for(timeout=65000)
+    button("追加工单").wait_for(timeout=settlement_timeout)
     assert "15 / 15" in summary.inner_text()
     expect(page.locator('.live-windows span')).to_have_text(['0.0'] * 4)
     page.screenshot(path=str(out / 'completed-order.png'))
@@ -492,7 +492,7 @@ def smoke():
         checks.append("authored pallet circuit restarts with the saved stock count")
         dialog.get_by_role("button", name="关闭对话框").click()
         page.get_by_role("button", name="时间轴", exact=True).click()
-        order_workflow(page, out)
+        order_workflow(page, out, settlement_timeout=300000 if angle == "swiftshader" else 65000)
         checks.extend(["first-run confirmation and cancellation", "live edits, rush order and in-flight minimum",
                        "paused edits, undo, redo and revision-aware replay", "settlement, additional batch and reset"])
         checks.append('all four live shipment forecasts reach zero at settlement')
