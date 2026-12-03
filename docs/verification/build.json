@@ -1,12 +1,12 @@
 {
   "name": "AI-Factory-Studio.exe",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "target": "x86_64-pc-windows-msvc",
-  "bytes": 10978816,
-  "sha256": "E136E2B00DC31487668D251FDDE5D971D105E16A951FE0F724C6026B80B5AB12",
-  "utc": "2026-12-02T14:26:48.4508037Z",
+  "bytes": 10979328,
+  "sha256": "D0AFCD8C2148FECFBE030CE5BE08D3C1143AB4F3784FD6B99BEDA9025E79D284",
+  "utc": "2026-12-03T01:39:54.6332286Z",
   "rust": "rustc 1.96.0 (ac68faa20 2026-05-25)",
   "node": "v24.14.0",
-  "source_head": "5da59d00b6833e1ea24f8b4ef4c2294399c26a09",
-  "public_source_head": "dcf220400fc36c39036cb4db23e0bccdfe7fdbbe"
+  "source_head": "a939d55ce46c401faa8ba147bfa718970ded6ae3",
+  "public_source_head": "8f43b4a415e7da90755b8ddae42b48bab3bdec9b"
 }
