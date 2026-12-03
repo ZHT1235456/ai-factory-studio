@@ -19,11 +19,12 @@ import {
   type Mat,
 } from './primitives';
 import type { Device } from '../../../simulation-core/project';
-export function rollerDeck(g: T.Group, width: number, z: number, y = 0.875, depth = 0.48, pitch = 0.15) {
+import { mecanumWheels } from './mecanum';
+export function rollerDeck(g: T.Group, width: number, z: number, y = 0.875, depth = 0.48, pitch = 0.15, base = 0) {
   for (const sign of [-1, 1]) {
     box(g, steel, 0, y - 0.1, z + sign * depth * 0.46, width, 0.13, 0.045);
     for (const x of [-width * 0.38, width * 0.38])
-      box(g, silver, x, (y - 0.12) / 2, z + sign * depth * 0.36, 0.06, y - 0.12, 0.06);
+      box(g, silver, x, (base + y - 0.12) / 2, z + sign * depth * 0.36, 0.06, y - 0.12 - base, 0.06);
   }
   const n = Math.max(5, Math.ceil(width / pitch));
   for (let i = 0; i < n; i++)
@@ -72,22 +73,23 @@ export function conveyor(g: T.Group, m: Mat, d: Device) {
   plate(g, d.id, -0.25, 0.69, 0.483, 0.54, 0.12);
 }
 export function agv(g: T.Group, m: Mat, d: Device) {
-  box(g, rubber, 0, 0.17, 0, 1.47, 0.25, 0.88, true);
-  box(g, m, 0, 0.32, 0, 1.49, 0.29, 0.89, true);
+  box(g, rubber, 0, 0.209, 0, 1.47, 0.24, 0.52, true);
+  box(g, m, 0, 0.411, 0, 1.49, 0.114, 0.89, true);
   box(g, ink, 0, 0.48, 0, 1.39, 0.09, 0.83, true);
   box(g, silver, 0, 0.53, 0, 1.0, 0.035, 0.6, true);
   for (const side of [-1, 1]) {
-    for (const x of [-0.46, 0.46]) {
-      cyl(g, rubber, x, 0.15, side * 0.428, 0.28, 0.1, 'z');
-      cyl(g, steel, x, 0.15, side * 0.487, 0.14, 0.018, 'z');
-    }
-    box(g, paint('#86dbd5'), side * 0.69, 0.34, 0.39, 0.085, 0.055, 0.04);
+    box(g, m, 0, 0.273, side * 0.337, 0.55, 0.181, 0.2, true);
+    box(g, rubber, 0, 0.166, side * 0.336, 0.52, 0.066, 0.18, true);
+    box(g, m, side * 0.699, 0.278, 0, 0.083, 0.184, 0.852, true);
+    box(g, rubber, side * 0.701, 0.166, 0, 0.085, 0.068, 0.85, true);
+    box(g, paint('#86dbd5'), side * 0.69, 0.39, 0.442, 0.05, 0.027, 0.008);
   }
+  mecanumWheels(g, d);
   for (let i = 0; i < 7; i++) box(g, ink, (i - 3) * 0.12, 0.55, 0, 0.04, 0.014, 0.46);
   cyl(g, amber, -0.55, 0.53, 0, 0.21, 0.08);
   cyl(g, ink, -0.55, 0.6, 0, 0.15, 0.08);
-  rollerDeck(g, 1.5, 0, 0.875, 0.56);
-  plate(g, d.id, 0, 0.32, 0.45, 0.38, 0.095);
+  rollerDeck(g, 1.5, 0, 0.875, 0.56, 0.15, 0.54);
+  plate(g, d.id, 0, 0.275, 0.439, 0.38, 0.095);
 }
 export function rack(g: T.Group, m: Mat, d: Device, automated = false) {
   const w = automated ? 4.8 : 2.6,

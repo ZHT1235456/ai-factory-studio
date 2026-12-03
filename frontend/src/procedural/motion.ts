@@ -3,6 +3,7 @@ import type { Device } from '../../../simulation-core/project';
 import { axes } from '../../../simulation-core/kinematics';
 import { jawPosition, padTop, toolMount } from '../../../simulation-core/gripper';
 import { guardLeafCenter } from './cncGuard';
+import { bindMecanum } from './mecanum';
 import {
   assemblyDeck,
   assemblyPress,
@@ -24,6 +25,7 @@ import type { DevicePose, VisiblePart } from '../../../simulation-core/sceneStat
 
 export function bindMotion(model: T.Object3D, d: Device) {
   const node = (s: string) => model.getObjectByName(s);
+  const drive = d.kind === 'agv' ? bindMecanum(model, d) : undefined;
   const joints = d.kind === 'robot' ? axes.map((_, i) => node('joint' + i)) : [];
   const tool = node('parallelGripper'),
     palm = node('gripperPalm'),
@@ -39,6 +41,7 @@ export function bindMotion(model: T.Object3D, d: Device) {
     lift = node('lift'),
     stack = node('stacker');
   return (p: DevicePose) => {
+    drive?.(p.position);
     for (let i = 0; i < joints.length; i++)
       if (joints[i]) joints[i]!.rotation[axes[i]] = T.MathUtils.degToRad(p.joints[i]);
     if (tool && palm) {

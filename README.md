@@ -4,7 +4,7 @@ AI Factory Studio 是面向 Windows x64 的工业仿真桌面软件。打开 [AI
 
 [阅读中文开发日志（PDF）](docs/development-log.pdf) · [LaTeX 源文件](docs/development-log.tex)
 
-![主工作台与侧栏中的实时预测](docs/verification/v0.6.2/workspace.png)
+![主工作台与侧栏中的实时预测](docs/verification/v0.6.3/workspace.png)
 
 ## 运行闭环示范线
 
@@ -15,6 +15,8 @@ CNC-01 将粗加工件送到来料台。RB-01 从托盘凸缘下夹取整盘，�
 ![同一工件在来料台、机床工装、主轴下和出料带上的四个时刻](docs/verification/v0.6.1/machine-tending.jpg)
 
 两台加工中心都采用对开防护门。工作台退入机内后，左右门扇沿上导轨合拢，主轴开始进给。退刀后门扇收入两侧机罩，工作台再移到机外。[查看同一视角的开合过程](docs/verification/v0.6.1/cnc-guard.mp4)
+
+AGV-01 在质检站接件后，保持车头朝向，横移 3.85 米与立库的辊道对接。底盘采用四只麦克纳姆轮。直行时四轮同向转动，横移时两组对角轮反向转动，停稳后车载辊道送出托盘。[观看载货横移和空车返回](docs/verification/v0.6.3/mecanum-drive.mp4)
 
 点右侧「RB-01」可聚焦机器人，查看当前工件号、动作和累计交接件数。开工前点「人工停机」，第一件会停在来料台。加工过程中停臂，机床会做完当前件，夹具持件等待取件。点「恢复设备」可继续。自建产线可在机床属性中选择「外置单工装」，在「工艺流」连接来料台 → 机器人、机器人 ↔ 机床、机器人 → 出料台。[观看工件 #1 的完整加工循环](docs/verification/v0.6.1/machine-tending.mp4)
 

@@ -462,7 +462,8 @@ function Scene() {
     if (!focus || !orbit.current) return;
     const d = get().p.devices.find((n) => n.id === get().selected[0]);
     if (!d) return;
-    const target = new T.Vector3(d.x, d.height * 0.45, d.z),
+    const cart = d.kind === 'agv' ? motions.get(d.id)?.position : undefined;
+    const target = new T.Vector3(cart?.x ?? d.x, d.height * d.scale * 0.45, cart?.z ?? d.z),
       cam = orbit.current.object;
     cam.position.copy(target).add(new T.Vector3(4.5, 3.6, 5.4));
     if (cam instanceof T.OrthographicCamera) {

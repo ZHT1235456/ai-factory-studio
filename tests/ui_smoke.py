@@ -246,6 +246,40 @@ def smoke():
         live.get_by_text("当前快照 · 00:00:00").wait_for()
         assert live.locator(".live-windows span").count() == 4
         switch = page.get_by_role("switch", name="自动调度")
+        style = live.evaluate("""el => {
+            const read = (node, property) => getComputedStyle(node)[property];
+            const swatch = document.createElement('span');
+            el.appendChild(swatch);
+            const token = name => { swatch.style.color = 'var(' + name + ')'; return read(swatch, 'color'); };
+            const amber = token('--amber'), panel = token('--panel'), bg = token('--bg');
+            swatch.remove();
+            const strip = el.parentElement.querySelector('.dispatch-strip');
+            return [read(el, 'backgroundColor') === panel, read(el, 'backgroundImage') === 'none',
+                read(el.querySelector('.live-total strong'), 'color') === amber,
+                read(strip, 'backgroundColor') === bg, read(strip.querySelector('input'), 'accentColor') === amber,
+                read(el.parentElement.querySelector('.forecast-metrics'), 'backgroundColor') === panel];
+        }""")
+        assert all(style), style
+        checks.append('forecast, dispatch and detail panels use the workstation surfaces and amber accent')
+        splitter = page.locator('.vsplit').last
+        def resize_panel(dx):
+            box = splitter.bounding_box()
+            x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx, y)
+            page.mouse.up()
+
+        normal_width = live.bounding_box()['width']
+        resize_panel(normal_width - 170)
+        assert abs(live.bounding_box()['width'] - 170) < 1
+        title = live.locator('.live-model-title').bounding_box()
+        total = live.locator('.live-total').bounding_box()
+        assert title['y'] + title['height'] <= total['y']
+        assert live.evaluate('el => el.scrollWidth <= el.clientWidth')
+        resize_panel(170 - normal_width)
+        assert abs(live.bounding_box()['width'] - normal_width) < 1
+        checks.append('forecast label and reading fit the narrowest sidebar')
         assert switch.is_checked()
         switch.click()
         expect(switch).not_to_be_checked()
@@ -275,6 +309,12 @@ def smoke():
         page.wait_for_function(
             "!document.querySelector('.live-model-title small').textContent.includes('00:00:01')"
         )
+        top = live.bounding_box()
+        details = page.locator('.side .forecast-metrics').bounding_box()
+        page.screenshot(path=str(out / 'forecast-panel.png'), clip={
+            'x': top['x'], 'y': top['y'], 'width': top['width'],
+            'height': details['y'] + details['height'] - top['y'],
+        })
         page.get_by_role("button", name="暂停仿真", exact=True).click()
         checks.append(
             "automatic forecasts update on the main workspace while simulation runs"
