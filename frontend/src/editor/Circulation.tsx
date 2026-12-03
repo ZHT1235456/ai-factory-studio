@@ -4,7 +4,7 @@ import { Button, Num } from './widgets';
 import { productive, scheduledOrders, type Circuit } from '../../../simulation-core/project';
 import { orderCounts, statusName, WINDOW } from '../../../simulation-core/engine';
 import { driveLabel, stationRate } from '../../../simulation-core/stationRates';
-import { atArm, keyOfPlan } from '../../../simulation-core/armMotion';
+import { atArm, keyOfPlan, selectedPlan } from '../../../simulation-core/armMotion';
 
 export function DispatchStrip() {
   const s = useStudio(),
@@ -16,15 +16,15 @@ export function DispatchStrip() {
   const arm = cell && s.sim?.units[cell.robot],
     machine = cell && s.sim?.units[cell.to],
     job = arm?.job;
-  const trip = job && s.layout?.plans[keyOfPlan(cell.robot, job.from, job.to)];
+  const trip = job && selectedPlan(s.layout?.plans[keyOfPlan(cell.robot, job.from, job.to)], job.variant);
   let activity = '等待来料';
   if (arm?.stopped || arm?.repair) activity = '机械臂停机';
   else if (machine?.stopped || machine?.repair) activity = '机床停机';
   else if (trip && job)
-    activity =
-      (trip.task === 'unload' ? '下料' : '上料') + ' #' + job.partId + ' · ' + atArm(trip, job.elapsed).label;
+    activity = '#' + job.partId + ' · ' + atArm(trip, job.elapsed).label;
   else if (machine?.active)
-    activity = (machine.remaining ? '机内加工 #' : '工装等待下料 #') + machine.active.id;
+    activity =
+      (machine.remaining ? (cell.cell ? '背面倒角 #' : '机内加工 #') : '工装待取 #') + machine.active.id;
   return (
     <section className="dispatch-strip" aria-label="工单与自动调度">
       <div>

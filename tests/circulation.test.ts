@@ -228,7 +228,7 @@ test('停回程车耗尽有限盘，恢复后原盘实际到达；中途回放�
   f.tick();
   assert.equal(f.state.created, 6);
   const b = new Factory(f.p, f.get_state(), f.layout);
-  for (let i = 0; i < 750 && !f.settled(); i++) {
+  for (let i = 0; i < 1800 && !f.settled(); i++) {
     const before = f.get_state();
     f.tick();
     b.tick();

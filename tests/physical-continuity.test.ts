@@ -183,7 +183,7 @@ test('返修返回指定机床时沿途的加工中心只转运，刀具保持�
   const model = asset(rough),
     animate = bindMotion(model, rough);
   let sawBypass = false;
-  for (let i = 0; i < 450 && !sawBypass; i++) {
+  for (let i = 0; i < 1200 && !sawBypass; i++) {
     const prev = f.get_state();
     f.tick();
     if (f.state.units[rough.id].active?.reworkStation !== 'CNC-02') continue;

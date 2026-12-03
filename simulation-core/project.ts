@@ -54,6 +54,8 @@ export interface Device {
   section: Section;
   palletCount?: number;
   robotTended?: boolean;
+  backFace?: boolean;
+  frontFace?: boolean;
 }
 export type Circuit =
   | { kind: 'pallet'; stops: string[] }
@@ -251,7 +253,9 @@ export function machineTendingDemo(): Project {
   p.name = '精密加工示范线';
   const machine = p.devices.find((d) => d.id === 'CNC-02')!;
   machine.robotTended = true;
-  machine.name = '精加工中心 · 单工装';
+  machine.backFace = true;
+  machine.name = '背面内孔倒角中心';
+  Object.assign(p.devices.find((d) => d.id === 'CNC-01')!, { name: '正面加工中心', frontFace: true });
   machine.z = -3.1;
   const arm = p.devices.find((d) => d.id === 'RB-01')!;
   arm.name = '六轴工业机器人';
@@ -362,6 +366,16 @@ export function parseProject(text: string): Project {
     )
       throw Error('轨迹或缓冲区无效');
     Object.assign(item, d);
+    if (
+      d.frontFace !== undefined &&
+      (typeof d.frontFace !== 'boolean' || d.kind !== 'cnc' || (d.frontFace && d.robotTended))
+    )
+      throw Error(d.id + ' 的正面锪平工序需要辊道来料');
+    if (
+      d.backFace !== undefined &&
+      (typeof d.backFace !== 'boolean' || d.kind !== 'cnc' || (d.backFace && !d.robotTended))
+    )
+      throw Error(d.id + ' 的翻面工序需要外置工装');
     if (d.robotTended !== undefined && (typeof d.robotTended !== 'boolean' || d.kind !== 'cnc'))
       throw Error('外置单工装仅适用于数控加工中心');
     if (

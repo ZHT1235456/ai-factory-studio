@@ -87,7 +87,13 @@ export function Inspector() {
             <strong>{d.name}</strong>
             <span>
               <i className={'dot ' + (u?.mode ?? 'idle')} />
-              {u?.stopped ? (u.repair ? '人工停机 · 待维修' : '人工停机') : u ? statusName[u.mode] : '静态设施'}
+              {u?.stopped
+                ? u.repair
+                  ? '人工停机 · 待维修'
+                  : '人工停机'
+                : u
+                  ? statusName[u.mode]
+                  : '静态设施'}
             </span>
           </div>
           <Preview d={d} />
@@ -144,11 +150,19 @@ export function Inspector() {
                   工件交接方式
                   <select
                     aria-label="工件交接方式"
-                    value={d.robotTended ? 'robot' : 'roller'}
-                    onChange={(e) => put({ robotTended: e.target.value === 'robot' })}
+                    value={d.backFace ? 'back' : d.frontFace ? 'front' : d.robotTended ? 'robot' : 'roller'}
+                    onChange={(e) =>
+                      put({
+                        robotTended: ['robot', 'back'].includes(e.target.value),
+                        backFace: e.target.value === 'back',
+                        frontFace: e.target.value === 'front',
+                      })
+                    }
                   >
                     <option value="roller">两端滚道进出料</option>
+                    <option value="front">正面锪平 · 滚道进出</option>
                     <option value="robot">外置单工装</option>
+                    <option value="back">背面内孔倒角 · 翻面座</option>
                   </select>
                   {d.robotTended && <small>机床与机械臂双向连接。再将来料台连到臂、臂连到出料台。</small>}
                 </label>

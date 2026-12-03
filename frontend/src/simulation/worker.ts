@@ -186,6 +186,8 @@ function load(p: Project, keep = false) {
             d.section,
             d.palletCount,
             d.robotTended,
+            d.frontFace,
+            d.backFace,
             d.kind === 'robot' ? d.cycle : 0,
           ]),
         ]);

@@ -1,6 +1,7 @@
 import { rollerDeck } from './logistics';
 import { cncGuard } from './cncGuard';
-import { assemblyDeck, assemblyLane, cncLane } from '../../../simulation-core/geometry';
+import { flipFixture } from './flipFixture';
+import { assemblyDeck, assemblyLane, cncLane, scales } from '../../../simulation-core/geometry';
 import * as T from 'three';
 import {
   box,
@@ -19,11 +20,13 @@ import {
   ivory,
   teal,
   hardware,
+  mesh,
   type Mat,
 } from './primitives';
 import type { Device } from '../../../simulation-core/project';
 export function cnc(g: T.Group, m: Mat, d: Device) {
   feet(g, 2.75, 1.83);
+  if (d.backFace) flipFixture(g, d);
   if (!d.robotTended) rollerDeck(g, 1.4, 1.68, 0.875, 0.48, 0.085);
   for (const x of [-0.52, 0.52])
     for (const [start, end] of [
@@ -51,12 +54,25 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
     }
   } else for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
   cyl(table, steel, 0, 0.15, 0, 0.34, 0.13);
-  const spindle = group(g, 'spindle', 0, 1.87, d.robotTended ? -0.046 : -0.08);
+  const spindle = group(
+    g,
+    'spindle',
+    0,
+    1.87,
+    d.backFace || d.frontFace ? 0.02 : d.robotTended ? -0.046 : -0.08,
+  );
   box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
   cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
   const rotor = group(spindle, 'spindleRotor');
   cyl(rotor, ink, 0, -0.37, 0, 0.15, 0.12);
-  cyl(rotor, silver, 0, -0.48, 0, 0.065, 0.14);
+  if (d.backFace || d.frontFace) {
+    const [sx, sy, sz] = scales(d);
+    const cutter = group(rotor, 'ringCutter', 0, -0.55, 0);
+    cutter.scale.set(1 / sx, 1 / sy, 1 / sz);
+    cyl(cutter, silver, 0, 0.072, 0, 0.056, 0.144);
+    if (d.backFace) mesh(cutter, new T.CylinderGeometry(0.051, 0.019, 0.032, 32), steel, 0, 0.016, 0);
+    else cyl(cutter, steel, 0, 0.015, 0, 0.146, 0.03);
+  } else cyl(rotor, silver, 0, -0.48, 0, 0.065, 0.14);
   cncGuard(g, m);
   panel(g, 1.18, 1.4, 1.13, 0.55);
   plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);

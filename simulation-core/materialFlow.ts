@@ -1,4 +1,4 @@
-import { atArm, keyOfPlan, tip } from './armMotion';
+import { atArm, cellPose, keyOfPlan, selectedPlan, tip } from './armMotion';
 import { loadPosition } from './carrier';
 import type { Part, Snapshot, Unit } from './engine';
 import {
@@ -9,6 +9,8 @@ import {
   distance,
   partHalfHeight,
   partRadius,
+  raised,
+  ringGripHeight,
   stationPoint,
   support,
   type XYZ,
@@ -34,8 +36,15 @@ export function materialPoint(d: Device, u: Unit, part: Part, f: number, layout:
   if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0, layout);
   if (d.kind === 'agv') return loadPosition(d, layout.routes[d.id], f, part.entry, u.exit);
   if (d.kind === 'robot' && u.job) {
-    const plan = layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
-    if (plan) return tip(d, atArm(plan, u.job.elapsed).joints);
+    const plan = selectedPlan(layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)], u.job.variant);
+    if (plan) {
+      const tcp = tip(d, atArm(plan, u.job.elapsed).joints);
+      if (!plan.cell) return tcp;
+      const pose = cellPose(plan, u.job.elapsed);
+      if (pose.atNest) return plan.cell.pivot;
+      if (pose.atDock) return raised(plan.cell.dock, part.parkedAt ? carrierSeat : 0);
+      return pose.carrier ? tcp : raised(tcp, -ringGripHeight);
+    }
   }
   return stationPoint(d, f, part.entry, layout.workStops[d.id]);
 }

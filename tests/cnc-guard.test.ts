@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
-import { buildAsset } from '../frontend/src/procedural';
+import { deviceAsset } from './deviceAsset';
 import { bindMotion } from '../frontend/src/procedural/motion';
 import { glass } from '../frontend/src/procedural/primitives';
 import { acceptanceLine } from '../simulation-core/dispatch';
@@ -16,23 +16,8 @@ import {
   scales,
   stationPoint,
 } from '../simulation-core/geometry';
-import { device, type Device } from '../simulation-core/project';
+import { device } from '../simulation-core/project';
 import { sceneState } from '../simulation-core/sceneState';
-
-function machineAsset(d: Device) {
-  // Only the lettering on the nameplates uses canvas. All geometry and transforms are the desktop assets.
-  if (typeof document !== 'undefined') return buildAsset(d);
-  const ctx = { fillRect() {}, fillText() {} };
-  Object.defineProperty(globalThis, 'document', {
-    configurable: true,
-    value: { createElement: () => ({ getContext: () => ctx }) },
-  });
-  try {
-    return buildAsset(d);
-  } finally {
-    Reflect.deleteProperty(globalThis, 'document');
-  }
-}
 
 const bounds = (o: Object3D) => new Box3().setFromObject(o);
 test('两种 CNC 的真实门扇在全行程内受导轨支承，避开面板、工件和工作台', () => {
@@ -45,7 +30,7 @@ test('两种 CNC 的真实门扇在全行程内受导轨支承，避开面板、
       d.depth *= 0.91;
     }
     const [sx, sy, sz] = scales(d),
-      model = machineAsset(d),
+      model = deviceAsset(d),
       draw = bindMotion(model, d);
     model.updateMatrixWorld(true);
     const table = model.getObjectByName('table')!,
@@ -166,6 +151,7 @@ test('自建机床按实际工件和托盘校验门口尺寸，超宽托盘停�
   const p = acceptanceLine().p,
     mill = p.devices.find((d) => d.id === 'CNC-02')!;
   mill.width = 0.5;
+  delete mill.backFace; // This door test presents the whole carrier to the guarded opening.
   assert.equal(cncGuardObstruction(mill, true, false), undefined);
   assert.match(cncGuardObstruction(mill, true, true)!, /过窄/);
   assert.match(cncGuardObstruction({ ...mill, width: 3.2, height: 0.18 }, true, false)!, /净高/);

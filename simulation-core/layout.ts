@@ -1,11 +1,13 @@
 import { armPlan, parkedArm, keyOfPlan, type ArmPlan } from './armMotion';
 import {
   armEnvelopes,
+  backFaceCell,
   carrierRadius,
   conveyorDistances,
   conveyorFits,
   distance,
   envelopes,
+  flipObstruction,
   overlap,
   support,
   type WorkStops,
@@ -130,6 +132,13 @@ export function compileLayout(p: Project): Layout {
   }
   for (let i = 0; i < bodies.length; i++) {
     const { d, boxes } = bodies[i];
+    if (d.backFace) {
+      const obstruction = flipObstruction(d);
+      if (obstruction) {
+        blocked.add(d.id);
+        issue([d.id], obstruction);
+      }
+    }
     if (d.kind === 'source') {
       const obstruction = feedObstruction(d);
       if (obstruction) {
@@ -235,17 +244,48 @@ export function compileLayout(p: Project): Layout {
           if (d.kind === 'agv' && pos)
             near.push(...armEnvelopes({ ...d, x: pos[0], z: pos[1] }).map((box) => ({ id: d.id, box })));
         const task = b.robotTended ? 'load' : a.robotTended ? 'unload' : undefined;
-        const result = armPlan(
-          arm,
-          a.id,
-          b.id,
-          pick,
-          place,
-          near,
-          p.devices.some((d) => !!d.palletCount),
-          task,
-          near.some((o) => byId.get(o.id)?.kind === 'source'),
-        );
+        const carrier = p.devices.some((d) => !!d.palletCount);
+        const machine = b.backFace ? b : a.backFace ? a : undefined;
+        const geometry = machine && backFaceCell(machine);
+        const feeder = near.some((o) => byId.get(o.id)?.kind === 'source');
+        const build = (tray: boolean, backUp: boolean, flip = !!geometry) =>
+          armPlan(
+            arm,
+            a.id,
+            b.id,
+            pick,
+            place,
+            near,
+            tray,
+            task,
+            feeder,
+            flip && geometry ? { ...geometry, backUp } : undefined,
+          );
+        let result = build(carrier, false);
+        if (typeof result !== 'string' && geometry) {
+          const variants: Record<string, ArmPlan> = {};
+          for (const tray of carrier ? [true, false] : [false]) {
+            for (const back of task === 'load' ? [false, true] : [false]) {
+              if (tray === carrier && !back) continue;
+              const variant = build(tray, back);
+              if (typeof variant === 'string') {
+                result = variant;
+                break;
+              }
+              variants[(tray ? 'pallet' : 'bare') + (back ? '-B' : '-A')] = variant;
+            }
+            if (typeof result === 'string') break;
+          }
+          if (
+            typeof result !== 'string' &&
+            p.circuits?.some((c) => c.kind === 'pallet' && c.stops.includes(machine!.id))
+          ) {
+            const empty = build(true, false, false);
+            if (typeof empty === 'string') result = empty;
+            else variants.empty = empty;
+          }
+          if (typeof result !== 'string') result.variants = variants;
+        }
         if (typeof result === 'string') issue([a.id, arm.id, b.id], result);
         else layout.plans[keyOfPlan(arm.id, a.id, b.id)] = result;
       }

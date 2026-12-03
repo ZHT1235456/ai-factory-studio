@@ -48,6 +48,22 @@ export function local(d: Device, xyz: XYZ): XYZ {
   return [(x * Math.cos(r) - z * Math.sin(r)) / sx, xyz[1] / sy, (x * Math.sin(r) + z * Math.cos(r)) / sz];
 }
 export const deckHeight = 0.875;
+// The pallet dock and rotary trunnion are mounted to the front apron of the second machine.
+export const palletDock = [-1.70, deckHeight, 1.84] satisfies XYZ;
+export const flipPivot = [-1.15, 1.05, 1.68] satisfies XYZ;
+export const ringGripHeight = 0.036; // Above the carrier rim, on the exposed outside diameter.
+export const raised = ([x, y, z]: XYZ, height: number): XYZ => [x, y + height, z];
+export function backFaceCell(d: Device) {
+  return { dock: raised(world(d, palletDock), partHalfHeight), pivot: world(d, flipPivot) };
+}
+export function flipObstruction(d: Device) {
+  const [sx, sy, sz] = scales(d);
+  if (Math.abs(flipPivot[0]-palletDock[0])*sx < 0.495 && Math.abs(flipPivot[2]-palletDock[2])*sz < 0.355)
+    return '翻面座与托盘停靠座重叠';
+  if ((Math.abs(flipPivot[0])-0.56)*sx < 0.29 || (flipPivot[2]-1.095)*sz < 0.16 ||
+    (palletDock[2]-1.095)*sz < 0.195 || flipPivot[1]*sy < 0.25)
+    return '翻面机构与机罩或移动工作台的净空不足';
+}
 export const blankPitch = 0.244;
 export const shuttleClearance = 0.018;
 export function feedDimensions(d: Device) {
@@ -309,8 +325,19 @@ export function envelopes(d: Device): Box2[] {
           : []),
       ];
     }
-    case 'cnc':
-      return [box(d, 0, 0, 3.16, 2.19, 2.6), box(d, 0, 1.42, 1.4, 0.9, deckHeight)];
+    case 'cnc': {
+      const body = [box(d, 0, 0, 3.16, 2.19, 2.6), box(d, 0, 1.42, 1.4, 0.9, deckHeight)];
+      if (d.backFace) {
+        const [sx, sy, sz] = scales(d);
+        const [x, y, z] = flipPivot;
+        body.push(box(d, palletDock[0], palletDock[2], 0.41 / sx, 0.39 / sz, deckHeight));
+        body.push(box(d, x, z, 0.58 / sx, 0.32 / sz, y - 0.14 / sy));
+        for (const sign of [-1, 1])
+          body.push(box(d, x + (sign * 0.253) / sx, z, 0.072 / sx, 0.13 / sz, y + 0.035 / sy));
+        body.push(box(d, x - 0.322 / sx, z, 0.068 / sx, 0.09 / sz, y + 0.045 / sy, y - 0.045 / sy));
+      }
+      return body;
+    }
     case 'warehouse':
       return [box(d, 0, 0, 4.78, 1.6, 3.5), box(d, 0, storeLane, 4.78, 0.5, deckHeight)];
     case 'injection':

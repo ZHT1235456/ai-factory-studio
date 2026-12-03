@@ -10,7 +10,10 @@ import {
   local,
   partRadius,
   partHalfHeight,
+  raised,
+  ringGripHeight,
   scales,
+  smooth,
   world,
   type Box2,
   type XYZ,
@@ -36,6 +39,60 @@ export interface ArmPlan {
   releaseAt: number;
   duration: number;
   sweep: Box2;
+  cell?: CellCycle;
+  variants?: Record<string, ArmPlan>;
+}
+export interface CellGeometry {
+  dock: XYZ;
+  pivot: XYZ;
+}
+interface CellCycle extends CellGeometry {
+  withTray: boolean;
+  backUp: boolean;
+  // Land, open fully, close the new grip. At both ends the carrier is at rest on the dock.
+  dockTimes?: [number, number, number];
+  nest?: {
+    seat: number;
+    clamped: number;
+    clear: number;
+    turned: number;
+    grip: number;
+    free: number;
+    away: number;
+    reset: number;
+  };
+}
+export function selectedPlan(plan: ArmPlan | undefined, variant?: string) {
+  return variant ? plan?.variants?.[variant] : plan;
+}
+export function payloadVariant(plan: ArmPlan, part: { id: number; tray?: number; backUp?: boolean }) {
+  if (!plan.cell) return;
+  if (part.id < 0) return 'empty';
+  if (!!part.tray === plan.cell.withTray && (plan.task === 'unload' || !!part.backUp === plan.cell.backUp))
+    return;
+  return (part.tray ? 'pallet' : 'bare') + (plan.task === 'load' && part.backUp ? '-B' : '-A');
+}
+export function cellPose(plan: ArmPlan, t: number) {
+  const cell = plan.cell!;
+  const loading = plan.task === 'load',
+    dock = cell.dockTimes,
+    nest = cell.nest;
+  const carrier = !!dock && (loading ? t < dock[1] : t >= dock[1]);
+  const atDock = !!dock && t >= dock[0] && t <= dock[2];
+  const atNest = !!nest && t >= nest.seat && t <= nest.free;
+  const turn = nest ? smooth((t - nest.clear) / (nest.turned - nest.clear)) : 0;
+  const reset = nest ? smooth((t - nest.away) / (nest.reset - nest.away)) : 0;
+  return {
+    carrier,
+    atDock,
+    atNest,
+    angle: (cell.backUp || !loading ? 1 : turn) * Math.PI,
+    rotor: (turn - reset) * Math.PI,
+    clamp: nest
+      ? smooth((t - nest.seat) / (nest.clamped - nest.seat)) -
+        smooth((t - nest.grip) / (nest.free - nest.grip))
+      : 0,
+  };
 }
 const radians = Math.PI / 180;
 export const keyOfPlan = (robot: string, from: string, to: string) => JSON.stringify([robot, from, to]);
@@ -124,6 +181,7 @@ function armBranch(
   winding: number,
   guided: boolean,
   detour = false,
+  cellSpec?: CellGeometry & { backUp: boolean },
 ): ArmPlan | string {
   const scale = scales(robot),
     lift = 0.18 * scale[1];
@@ -146,12 +204,15 @@ function armBranch(
     add(q, aperture, label);
     return true;
   };
+  const cell: CellCycle | undefined = cellSpec && { ...cellSpec, withTray: withCarrier };
+  const first = cell && (!withCarrier || task === 'unload') ? raised(pick, ringGripHeight) : pick;
+  const last = cell && (!withCarrier || task === 'load') ? raised(place, ringGripHeight) : place;
   if (guided) {
-    const approach = down(robot, hover(pick), home, winding);
+    const approach = down(robot, hover(first), home, winding);
     if (!approach) return '取件点上方超出关节行程';
     add([approach[0], ...home.slice(1)], 1, '转向取件点');
   }
-  if (!aim(hover(pick), 1, '接近取件点') || !aim(pick, 1, '下降取件'))
+  if (!aim(hover(first), 1, '接近取件点') || !aim(first, 1, '下降取件'))
     return '取件点或上方进给位置超出关节行程';
   add(stops.at(-1)!.joints, 0, '夹紧确认');
   const gripAt = stops.at(-1)!.t;
@@ -162,39 +223,88 @@ function armBranch(
     fixtureAt = [start, stops.at(-1)!.t];
   };
   if (task === 'unload') fixture('工装松夹');
-  const mid = hover(between(pick, place, 0.5));
-  if (detour) {
-    mid[0] += 0.45 * (robot.x - mid[0]);
-    mid[2] += 0.45 * (robot.z - mid[2]);
+  const move = (a: XYZ, b: XYZ, label: string, lifted = false) => {
+    const mid = hover(between(a, b, 0.5));
+    if (detour) {
+      mid[0] += 0.45 * (robot.x - mid[0]);
+      mid[2] += 0.45 * (robot.z - mid[2]);
+    }
+    const bypass = (v: XYZ): XYZ => [
+      v[0] + mid[0] - (a[0] + b[0]) / 2,
+      v[1] + lift,
+      v[2] + mid[2] - (a[2] + b[2]) / 2,
+    ];
+    return (
+      (lifted || aim(hover(a), 0, '提起工件')) &&
+      (!detour || aim(bypass(a), 0, '避开上料架')) &&
+      (!guided || aim(mid, 0, '转运工件')) &&
+      (!detour || aim(bypass(b), 0, '接近交接位')) &&
+      aim(hover(b), 0, cell ? label : '转运工件') &&
+      aim(b, 0, label)
+    );
+  };
+  const time = () => stops.at(-1)!.t;
+  const dwell = (aperture: number, label: string, seconds = 1) => {
+    add(stops.at(-1)!.joints, aperture, label, seconds);
+    return time();
+  };
+  let here = first,
+    lifted = false;
+  if (cell && withCarrier) {
+    const bare = raised(cell.dock, carrierSeat + ringGripHeight);
+    const a = task === 'load' ? cell.dock : bare,
+      b = task === 'load' ? bare : cell.dock;
+    if (!move(here, a, task === 'load' ? '将原托盘放到停靠座' : '成品放回原托盘')) return '托盘停靠座不可达';
+    const land = time(),
+      open = dwell(1, '松开夹爪');
+    if (
+      !aim(raised(a, 0.13), 1, '退出换抓') ||
+      !aim(b, 1, task === 'load' ? '对准环件外圆' : '对准托盘定位颈')
+    )
+      return '托盘换抓位置不可达';
+    cell.dockTimes = [land, open, dwell(0, task === 'load' ? '夹紧裸环件' : '夹紧原托盘')];
+    here = b;
   }
-  const bypass = (v: XYZ): XYZ => [
-    v[0] + mid[0] - (pick[0] + place[0]) / 2,
-    v[1] + lift,
-    v[2] + mid[2] - (pick[2] + place[2]) / 2,
-  ];
-  if (
-    !aim(hover(pick), 0, '提起工件') ||
-    (detour && !aim(bypass(pick), 0, '避开上料架')) ||
-    (guided && !aim(mid, 0, '转运工件')) ||
-    (detour && !aim(bypass(place), 0, '接近交接位')) ||
-    !aim(hover(place), 0, '转运工件') ||
-    !aim(place, 0, '下降放件')
-  )
+  if (cell && task === 'load' && !cell.backUp) {
+    const at = raised(cell.pivot, ringGripHeight);
+    if (!move(here, at, '环件放入翻面座')) return '翻面座不可达';
+    const seat = time(),
+      clamped = dwell(0, '翻面座夹紧外圆');
+    dwell(1, '松开夹爪');
+    if (!aim(hover(at), 1, '夹爪退出回转范围')) return '翻面退让位置不可达';
+    const clear = time(),
+      turned = dwell(1, '翻面座回转 180°', 3);
+    if (!aim(at, 1, '对准背面朝上的环件')) return '翻面后换抓位置不可达';
+    const grip = dwell(0, '重新夹紧环件'),
+      free = dwell(0, '翻面座松夹');
+    if (!aim(hover(at), 0, '提起背面朝上的环件')) return '翻面后提起位置不可达';
+    cell.nest = { seat, clamped, clear, turned, grip, free, away: time(), reset: 0 };
+    here = at;
+    lifted = true;
+  }
+  if (!move(here, last, cell && task === 'load' ? '将背面朝上的环件放入夹具' : '下降放件', lifted))
     return '放件点或上方进给位置超出关节行程';
+  if (cell?.nest) cell.nest.reset = time();
   if (task === 'load') fixture('工装夹紧');
   add(stops.at(-1)!.joints, 1, '松开夹爪');
   const releaseAt = stops.at(-1)!.t;
-  if (!aim(hover(place), 1, '退出放件点')) return '退让位置不可达';
+  if (!aim(hover(last), 1, '退出放件点')) return '退让位置不可达';
   if (guided) add([stops.at(-1)!.joints[0], ...home.slice(1)], 1, '收回机械臂');
   add(home, 1, '返回待命');
   const stretch = Math.max(1, robot.cycle / stops.at(-1)!.t);
   for (const stop of stops) stop.t = Math.ceil(stop.t * stretch);
+  if (cell?.dockTimes)
+    cell.dockTimes = cell.dockTimes.map((t) => Math.ceil(t * stretch)) as [number, number, number];
+  if (cell?.nest)
+    for (const key of Object.keys(cell.nest) as (keyof typeof cell.nest)[])
+      cell.nest[key] = Math.ceil(cell.nest[key] * stretch);
   const plan: ArmPlan = {
     robot: robot.id,
     from,
     to,
     pick,
     place,
+    cell,
     stops,
     ...(task && fixtureAt
       ? {
@@ -244,10 +354,14 @@ function armBranch(
       }
       const time = a.t + ((b.t - a.t) * i) / steps;
       if (time >= plan.gripAt && time <= plan.releaseAt) {
-        const [x, y, z] = links.at(-1)!;
+        const handling = cell && cellPose(plan, time);
+        const carriedTray = handling ? handling.carrier : withCarrier;
+        if (handling?.atNest || handling?.atDock) continue;
+        const [x, tcpY, z] = links.at(-1)!;
+        const y = tcpY - (cell && !carriedTray ? ringGripHeight : 0);
         const bottom = y - partHalfHeight,
-          top = y + partHalfHeight + (withCarrier ? carrierSeat : 0);
-        const radius = withCarrier ? carrierRadius : partRadius;
+          top = y + partHalfHeight + (carriedTray ? carrierSeat : 0);
+        const radius = carriedTray ? carrierRadius : partRadius;
         const hit = obstacles.find(({ box }) => {
           if (bottom >= box.top - 0.0001 || top <= box.base + 0.0001) return false;
           const dx = x - box.x,
@@ -284,14 +398,54 @@ export function armPlan(
   withCarrier = false,
   task?: ArmPlan['task'],
   feeder = false,
+  cell?: CellGeometry & { backUp: boolean },
 ): ArmPlan | string {
   // +180° and -180° both point down at a stop. Mixing them flips the payload between stops.
   const options = [180, -180].map((w) => {
-    const direct = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, false);
+    const direct = armBranch(
+      robot,
+      from,
+      to,
+      pick,
+      place,
+      obstacles,
+      withCarrier,
+      task,
+      w,
+      false,
+      false,
+      cell,
+    );
     if (typeof direct !== 'string' || !direct.includes('干涉')) return direct;
-    const guided = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, true);
+    const guided = armBranch(
+      robot,
+      from,
+      to,
+      pick,
+      place,
+      obstacles,
+      withCarrier,
+      task,
+      w,
+      true,
+      false,
+      cell,
+    );
     if (typeof guided === 'string' && feeder && guided.includes('干涉')) {
-      const around = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, true, true);
+      const around = armBranch(
+        robot,
+        from,
+        to,
+        pick,
+        place,
+        obstacles,
+        withCarrier,
+        task,
+        w,
+        true,
+        true,
+        cell,
+      );
       if (typeof around !== 'string') return around;
     }
     return guided;

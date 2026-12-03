@@ -314,9 +314,9 @@ def smoke():
         live.get_by_text("当前快照 · 00:00:01").wait_for()
         # Step through the real controller to a window with different drives on the two conveyors.
         page.get_by_role("button", name="单步运行", exact=True).evaluate(
-            "button => { for (let i = 0; i < 65; i++) button.click(); }"
+            "button => { for (let i = 0; i < 72; i++) button.click(); }"
         )
-        expect(page.locator(".terminal-head > code")).to_have_text("00:01:06", timeout=90000 if angle == "swiftshader" else 30000)
+        expect(page.locator(".terminal-head > code")).to_have_text("00:01:13", timeout=90000 if angle == "swiftshader" else 30000)
         page.get_by_role("button", name="查看设备调速").click()
         rates = dialog.get_by_role("table", name="逐台设备调速")
         expect(rates.get_by_role("rowheader", name="CV-01")).to_be_visible()
@@ -325,8 +325,8 @@ def smoke():
         expect(rates.get_by_role("row", name="IN-01 新料放行", exact=False)).to_contain_text("暂缓新料")
         expect(rates.get_by_role("row", name="CV-01 辊道速度", exact=False)).to_contain_text("65%")
         expect(rates.get_by_role("row", name="CV-02 辊道速度", exact=False)).to_contain_text("125%")
-        expect(rates.get_by_role("row", name="CNC-01 加工进给", exact=False)).to_contain_text("125%")
-        expect(rates.get_by_role("row", name="CNC-02 加工进给", exact=False)).to_contain_text("100%")
+        expect(rates.get_by_role("row", name="CNC-01 加工进给", exact=False)).to_contain_text("110%")
+        expect(rates.get_by_role("row", name="CNC-02 加工进给", exact=False)).to_contain_text("110%")
         page.screenshot(path=str(out / "station-rates.png"))
         dialog.get_by_role("button", name="关闭对话框").click()
         switch.click()

@@ -76,7 +76,7 @@
     {
       "id": "CNC-01",
       "kind": "cnc",
-      "name": "数控加工中心",
+      "name": "正面加工中心",
       "group": "柔性加工单元",
       "x": -2.5,
       "z": -2.43,
@@ -105,12 +105,13 @@
         0
       ],
       "route": [],
-      "section": "直线"
+      "section": "直线",
+      "frontFace": true
     },
     {
       "id": "CNC-02",
       "kind": "cnc",
-      "name": "精加工中心 · 单工装",
+      "name": "背面内孔倒角中心",
       "group": "柔性加工单元",
       "x": 1.1,
       "z": -3.1,
@@ -140,7 +141,8 @@
       ],
       "route": [],
       "section": "直线",
-      "robotTended": true
+      "robotTended": true,
+      "backFace": true
     },
     {
       "id": "RB-01",

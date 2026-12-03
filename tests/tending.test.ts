@@ -34,7 +34,7 @@ function advance(f: Factory, until: () => boolean, limit: number) {
 }
 
 test('机械臂停机时毛坯留在来料台，加工完成的工件留在工装，恢复后继续履行原工单', () => {
-  const f = acceptanceLine(),
+  const f = legacyPalletCell(),
     units = f.state.units;
   f.setStopped(arm, true);
   advance(f, () => f.state.t === 200, 200);
@@ -73,6 +73,13 @@ test('机械臂停机时毛坯留在来料台，加工完成的工件留在工�
   );
 });
 
+// Saved single-fixture projects grip the carrier neck and machine with the carrier present.
+function legacyPalletCell() {
+  const p = acceptanceLine().p;
+  delete p.devices.find(d => d.id === mill)!.backFace;
+  return new Factory(p);
+}
+
 test('单工装必须双向接臂，两段受支承的取放路线不能拼成绕过精加工的捷径', () => {
   const p = parseProject(JSON.stringify(machineTendingDemo()));
   const layout = compileLayout(p);
@@ -100,7 +107,7 @@ test('单工装必须双向接臂，两段受支承的取放路线不能拼成�
 });
 
 test('同一件工件的上料、工装夹紧、加工、松夹和下料逐帧交接，带件急停保持原位', () => {
-  const f = acceptanceLine(),
+  const f = legacyPalletCell(),
     r = f.p.devices.find((d) => d.id === arm)!;
   const operations = new Set<string>();
   let frozen = false,
@@ -165,7 +172,7 @@ test('同一件工件的上料、工装夹紧、加工、松夹和下料逐帧�
 });
 
 test('实际夹爪网格在整个搬运段保持向下，V 形夹面贴合工件和托盘凸缘下的定位颈', () => {
-  const p = machineTendingDemo(),
+  const p = legacyPalletCell().p,
     plans = Object.values(compileLayout(p).plans),
     robot = p.devices.find((d) => d.id === arm)!;
   for (const resized of [false, true]) {
