@@ -188,14 +188,20 @@ function Scene() {
     work.update(displayed.parts, displayed.trays);
   }, -2);
   const keys = useRef(new Set<string>());
-  useEffect(
-    () =>
-      useStudio.subscribe((next, old) => {
-        if (next.sim !== old.sim) clockReceived = performance.now();
-        invalidate();
-      }),
-    [invalidate],
-  );
+  useEffect(() => {
+    let lastDraw = 0;
+    return useStudio.subscribe((next, old) => {
+      const now = performance.now();
+      if (next.sim !== old.sim) clockReceived = now;
+      // The worker and the open form keep their full update rate while the dimmed scene samples at 2 Hz.
+      if (
+        next.playing && next.dialog && next.dialog === old.dialog &&
+        next.sim !== old.sim && now - lastDraw < 500
+      ) return;
+      lastDraw = now;
+      invalidate();
+    });
+  }, [invalidate]);
   useEffect(() => {
     const redraw = () => invalidate();
     window.addEventListener('keydown', redraw);
@@ -206,7 +212,8 @@ function Scene() {
     };
   }, [invalidate]);
   useFrame(() => {
-    if (get().playing || keys.current.size || loose.current.some((o) => !o.b.isSleeping())) invalidate();
+    const { dialog, playing } = get();
+    if (!dialog && (playing || keys.current.size || loose.current.some((o) => !o.b.isSleeping()))) invalidate();
   });
   useEffect(() => {
     gl.localClippingEnabled = true;

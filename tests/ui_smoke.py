@@ -1,6 +1,6 @@
 """Exercise the production front end over a temporary loopback static origin."""
 
-import json, threading
+import json, os, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from functools import partial
@@ -184,6 +184,8 @@ def order_workflow(page, out):
 
 
 def smoke():
+    # Exercise the same graphics path as the packaged app. CI can select a software WebGL backend.
+    angle = os.environ.get("AIFACTORY_TEST_ANGLE")
     class Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -205,7 +207,7 @@ def smoke():
                 f"--explicitly-allowed-ports={http.server_port}",
                 "--ignore-gpu-blocklist",
                 "--enable-unsafe-swiftshader",
-                "--use-angle=swiftshader",
+                *([f"--use-angle={angle}"] if angle else []),
             ],
         )
         page = browser.new_page(
@@ -213,6 +215,10 @@ def smoke():
             device_scale_factor=1,
             accept_downloads=True,
         )
+        if angle == "swiftshader":
+            # Software rasterization can delay DOM delivery while a complete scene is being drawn.
+            page.set_default_timeout(90000)
+            expect.set_options(timeout=30000)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on(
             "console",
@@ -310,7 +316,7 @@ def smoke():
         page.get_by_role("button", name="单步运行", exact=True).evaluate(
             "button => { for (let i = 0; i < 65; i++) button.click(); }"
         )
-        expect(page.locator(".terminal-head > code")).to_have_text("00:01:06", timeout=30000)
+        expect(page.locator(".terminal-head > code")).to_have_text("00:01:06", timeout=90000 if angle == "swiftshader" else 30000)
         page.get_by_role("button", name="查看设备调速").click()
         rates = dialog.get_by_role("table", name="逐台设备调速")
         expect(rates.get_by_role("rowheader", name="CV-01")).to_be_visible()
@@ -498,7 +504,7 @@ def smoke():
         browser.close()
     http.shutdown()
     (out / "ui-tests.json").write_text(
-        json.dumps({"checks": checks, "page_errors": errors}, indent=2), encoding="utf8"
+        json.dumps({"checks": checks, "page_errors": errors, "angle": angle or "system-default"}, indent=2), encoding="utf8"
     )
     assert not errors, errors
     print(checks)
