@@ -4,6 +4,8 @@ import { axes } from '../../../simulation-core/kinematics';
 import { jawPosition, padTop, toolMount } from '../../../simulation-core/gripper';
 import { guardLeafCenter } from './cncGuard';
 import { bindMecanum } from './mecanum';
+import { blankGeometry, blankSteel } from './blank';
+import { bindSource } from './source';
 import {
   assemblyDeck,
   assemblyPress,
@@ -26,6 +28,7 @@ import type { DevicePose, VisiblePart } from '../../../simulation-core/sceneStat
 export function bindMotion(model: T.Object3D, d: Device) {
   const node = (s: string) => model.getObjectByName(s);
   const drive = d.kind === 'agv' ? bindMecanum(model, d) : undefined;
+  const feeder = d.kind === 'source' ? bindSource(model, d) : undefined;
   const joints = d.kind === 'robot' ? axes.map((_, i) => node('joint' + i)) : [];
   const tool = node('parallelGripper'),
     palm = node('gripperPalm'),
@@ -42,6 +45,7 @@ export function bindMotion(model: T.Object3D, d: Device) {
     stack = node('stacker');
   return (p: DevicePose) => {
     drive?.(p.position);
+    if (feeder && p.feed) feeder(p.feed);
     for (let i = 0; i < joints.length; i++)
       if (joints[i]) joints[i]!.rotation[axes[i]] = T.MathUtils.degToRad(p.joints[i]);
     if (tool && palm) {
@@ -96,24 +100,7 @@ export function bindMotion(model: T.Object3D, d: Device) {
 // One scene object follows one workpiece ID throughout its entire life.
 export function workpieceLayer() {
   const group = new T.Group(),
-    half = partHalfHeight,
-    r = partRadius;
-  const points = [
-    [0.039, -half],
-    [r - 0.009, -half],
-    [r, -half + 0.009],
-    [r, half - 0.009],
-    [r - 0.009, half],
-    [0.039, half],
-    [0.033, half - 0.008],
-    [0.033, -half + 0.008],
-    [0.039, -half],
-  ];
-  const geo = new T.LatheGeometry(
-    points.map(([x, y]) => new T.Vector2(x, y)),
-    64,
-  );
-  const mat = new T.MeshStandardMaterial({ color: '#d6d6bb', roughness: 0.29, metalness: 0.72 });
+    geo = blankGeometry();
   const finished = new T.MeshStandardMaterial({ color: '#c5dcdf', roughness: 0.19, metalness: 0.82 });
   const meshes = new Map<number, T.Mesh>();
   const carrierProfile = [
@@ -149,15 +136,16 @@ export function workpieceLayer() {
     for (const { id, owner, point, finishMachined } of parts.values()) {
       let m = meshes.get(id);
       if (!m) {
-        m = new T.Mesh(geo, mat);
+        m = new T.Mesh(geo, blankSteel);
         m.name = '工件 #' + id;
         m.userData.part = id;
         m.castShadow = true;
+        m.receiveShadow = true;
         group.add(m);
         meshes.set(id, m);
       }
       m.userData.owner = owner;
-      m.material = finishMachined ? finished : mat;
+      m.material = finishMachined ? finished : blankSteel;
       m.position.set(...point);
     }
     if (trays)
@@ -168,6 +156,7 @@ export function workpieceLayer() {
           mesh.name = '周转托盘 P' + id;
           mesh.userData.tray = id;
           mesh.castShadow = true;
+          mesh.receiveShadow = true;
           meshes.set(-id, mesh);
           group.add(mesh);
         }
@@ -180,7 +169,6 @@ export function workpieceLayer() {
     update,
     dispose() {
       geo.dispose();
-      mat.dispose();
       finished.dispose();
       trayGeo.dispose();
       trayMat.dispose();

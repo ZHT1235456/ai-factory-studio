@@ -4,19 +4,18 @@ import type { Part, Snapshot, Unit } from './engine';
 import { atArm, keyOfPlan, restPose, tip } from './armMotion';
 import { atDistance } from './route';
 import { carrierPosition, loadPosition } from './carrier';
+import { feedCycle, feedDimensions, feedLocal, feedMode, feedWorld, type FeedPose } from './sourceFeed';
 import {
   between,
   carrierHeight,
   carrierSeat,
   clamp01,
   conveyorPoint,
-  deckHeight,
   mix,
   partHalfHeight,
   smooth,
   stationPoint,
   support,
-  world,
   type XYZ,
 } from './geometry';
 
@@ -28,6 +27,7 @@ export interface DevicePose {
   hasCarrier?: boolean;
   processPayload?: boolean;
   fixtureClosed?: number;
+  feed?: FeedPose;
   phase: string;
 }
 export interface VisiblePart {
@@ -107,6 +107,7 @@ export function sceneState(
   }
   for (const [id, old] of previous) if (!current.has(id) && alpha < 1) parts.set(id, old.visible);
   const fixtures = new Map<string, { closed: number; carrier: boolean }>();
+  const sourceTrays = new Map<number, VisiblePart>();
   for (const d of project.devices) {
     const u = after.units[d.id],
       v = before.units[d.id] ?? u;
@@ -125,6 +126,58 @@ export function sceneState(
       phase: '',
     };
     stations[d.id] = pose;
+    if (d.kind === 'source') {
+      const snapshot = alpha < 1 ? before : after;
+      const unit = snapshot.units[d.id];
+      const item = unit.active ?? unit.queue[0];
+      const mode = feedMode(item),
+        h = feedDimensions(d);
+      // The first frame of a release coincides with the staged blank. On the last tick of a
+      // stroke, follow the old mechanism all the way to its stop before changing ownership.
+      const t = alpha === 1 || before === after ? progress(unit) : unit.active ? f : 0;
+      const inlet = item?.entry ? feedLocal(d, item.entry) : undefined;
+      const outlet = feedLocal(d, support(d, layout.workStops[d.id]?.outlet ?? 1))[0];
+      const feed = feedCycle(h, mode, t, !!item?.tray, outlet, inlet);
+      pose.feed = feed;
+      if (mode === 'pass' && inlet)
+        feed.feedTravel = feedLocal(d, stationPoint(d, t, item!.entry, layout.workStops[d.id]))[0] - inlet[0];
+      feed.feedTravel += unit.feedTravel ?? 0;
+      pose.phase =
+        mode === 'feed'
+          ? t < 0.14
+            ? '夹取毛坯'
+            : t < 0.54
+              ? '移至装料位'
+              : t < 0.68
+                ? '松爪落座'
+                : '辊道送出'
+          : mode === 'return'
+            ? '回收空托盘'
+            : mode === 'pass'
+              ? '返修件过站'
+              : '等待投料';
+      if (item && (mode === 'feed' || mode === 'return')) {
+        const visible = parts.get(item.id);
+        if (mode === 'feed' && visible) {
+          visible.point = feedWorld(d, feed.blank);
+          if (item.tray) visible.point[1] -= carrierSeat; // Seat offset is applied once below.
+        }
+        if (item.tray)
+          sourceTrays.set(item.tray, { id: item.tray, owner: d.id, point: feedWorld(d, feed.tray) });
+      }
+      const pool = snapshot.trayPools?.[d.id] ?? [];
+      pool.forEach((id, i) =>
+        sourceTrays.set(id, {
+          id,
+          owner: d.id,
+          point: feedWorld(d, [
+            h.x,
+            h.shelf + (pool.length - 1 - i) * carrierHeight + feed.stackLift,
+            h.bankZ,
+          ]),
+        }),
+      );
+    }
     if (d.kind === 'cnc' || d.kind === 'assembly') {
       const held = alpha < 1 ? v : u;
       const payload = held.active ?? held.queue[0];
@@ -186,7 +239,7 @@ export function sceneState(
           );
         }
       }
-    } else if (same) {
+    } else if (same && (!pose.feed || pose.feed.mode === 'pass')) {
       parts.get(u.active!.id)!.point = positionOf(d, u, u.active!, f, layout);
     }
   }
@@ -195,25 +248,17 @@ export function sceneState(
     stations[id].hasCarrier = fixture.carrier;
   }
   // Tray identity survives unloading, reloading and stacking in the source magazine.
-  const trayPositions = (s: Snapshot, items: ReturnType<typeof partsOf>) => {
+  const trayPositions = (items: ReturnType<typeof partsOf>) => {
     const trays = new Map<number, { pose: VisiblePart; payload?: number }>();
     for (const [payload, { part, visible }] of items) {
       if (part.tray) trays.set(part.tray, { pose: { ...visible, id: part.tray }, payload });
-    }
-    for (const d of project.devices) {
-      const pool = s.trayPools?.[d.id];
-      pool?.forEach((id, i) => {
-        const point = world(d, [-0.66, deckHeight, 0.48]);
-        point[1] += partHalfHeight + i * carrierHeight;
-        trays.set(id, { pose: { id, owner: d.id, point } });
-      });
     }
     return trays;
   };
   const trays = new Map<number, VisiblePart>();
   if (after.trayPools) {
-    const next = trayPositions(after, current),
-      old = before === after ? next : trayPositions(before, previous);
+    const next = trayPositions(current),
+      old = before === after ? next : trayPositions(previous);
     for (const [id, item] of next) {
       const prior = old.get(id) ?? item;
       const tracking =
@@ -224,6 +269,7 @@ export function sceneState(
       point[1] -= partHalfHeight;
       trays.set(id, { id, owner: alpha < 1 ? prior.pose.owner : item.pose.owner, point });
     }
+    for (const [id, tray] of sourceTrays) trays.set(id, tray);
     for (const [id, part] of parts) {
       if (id < 0) parts.delete(id);
       else if ((previous.get(id) ?? current.get(id))?.part.tray)

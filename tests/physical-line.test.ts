@@ -159,10 +159,13 @@ test('用户改动距离、高度、朝向、关节限位、障碍后会阻止�
     ],
     [
       (p: Project) => {
-        p.devices[0].z = -1.85;
-        p.devices[0].x = -5.86;
-        p.devices[0].depth = 0.1;
-        p.devices[0].yaw = -90;
+        const [source, belt] = p.devices;
+        belt.depth = 0.24;
+        source.yaw = -35;
+        const end = support(source, 1),
+          start = support(belt, 0);
+        source.x += start[0] - end[0] - 0.077;
+        source.z += start[2] - end[2];
       },
       '方向',
     ],

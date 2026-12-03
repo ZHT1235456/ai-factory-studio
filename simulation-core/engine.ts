@@ -28,6 +28,7 @@ import {
   type XYZ,
 } from './geometry';
 import { carrierPosition, loadEnd, unloadStart } from './carrier';
+import { feedDimensions, feedLocal, feedMode, feedSeconds } from './sourceFeed';
 import type { DispatchState } from './dispatch';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
 export type Mode = 'idle' | 'busy' | 'blocked' | 'fault' | 'charging';
@@ -65,6 +66,7 @@ export interface Unit {
   completed: number;
   loads?: number;
   unloads?: number;
+  feedTravel?: number;
   reason?: string;
   job?: { from: string; to: string; partId: number; elapsed: number };
   exit?: XYZ;
@@ -434,11 +436,12 @@ export class Factory {
     const pool = s.trayPools?.[d.id];
     if (pool && !pool.length) return;
     if (
-      pool &&
+      (this.returnRoutes.size > 0 || this.reworkRoutes.size > 0) &&
       this.nodes.some((station) => {
         const other = s.units[station.id];
         return (
-          other.active?.reworkStation &&
+          other.active &&
+          (other.active.reworkStation || other.active.id < 0) &&
           other.active.nextStops?.[0] === d.id &&
           !other.remaining &&
           !other.stopped &&
@@ -503,7 +506,7 @@ export class Factory {
       this.layout.obstructed.includes(d.id)
     )
       return false;
-    if (d.kind === 'source' && part.id < 0) return this.trayHome.get(part.tray!) === d.id;
+    if (d.kind === 'source' && part.id < 0 && this.trayHome.get(part.tray!) !== d.id) return false;
     if (
       d.kind === 'agv' &&
       (u.charge < 16 ||
@@ -549,18 +552,20 @@ export class Factory {
   }
   private enqueue(d: Device, p: Part, entry: XYZ) {
     this.arrive(p, d.id);
-    if (d.kind === 'source' && p.id < 0) {
-      this.state.trayPools![d.id].push(p.tray!);
-      this.log(d.id, 'process', '空托盘 P' + p.tray + ' 已到上料位');
-      return;
-    }
-    p.entered = this.state.t;
-    p.entry = entry;
-    if (d.kind === 'conveyor') p.belt = 0;
-    else delete p.belt;
-    this.state.units[d.id].queue.push(p);
+    // The previous station still needs its own entry coordinate to finish its drive stroke.
+    const arrival = { ...p, entered: this.state.t, entry };
+    if (d.kind === 'conveyor') arrival.belt = 0;
+    else delete arrival.belt;
+    this.state.units[d.id].queue.push(arrival);
   }
   private finish(d: Device, u: Unit) {
+    if (d.kind === 'source' && u.active) {
+      const h = feedDimensions(d);
+      const from = u.active.entry ? feedLocal(d, u.active.entry)[0] : h.x;
+      const to =
+        u.active.id < 0 ? h.x : feedLocal(d, support(d, this.layout.workStops[d.id]?.outlet ?? 1))[0];
+      u.feedTravel = (u.feedTravel ?? 0) + to - from;
+    }
     u.completed++;
     u.active = null;
     u.remaining = 0;
@@ -729,6 +734,7 @@ export class Factory {
         return;
       }
     }
+    if (d.kind === 'source' && !u.active && u.queue.length && this.reserved(d.id)) return;
     if (!u.active && u.queue.length) {
       u.active = u.queue.shift()!;
       delete u.inspected;
@@ -751,11 +757,18 @@ export class Factory {
         this.log(d.id, 'process', '精修工件 #' + u.active.id + ' · 第 ' + pass + ' 次');
       }
       const minimum =
-        d.kind === 'cnc'
-          ? Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25))
-          : d.kind === 'conveyor'
-            ? Math.ceil(this.layout.beltDistances[d.id].at(-1)! / 2)
-            : 2;
+        d.kind === 'source'
+          ? feedSeconds(
+              feedDimensions(d),
+              feedMode(u.active),
+              u.active.entry ? feedLocal(d, u.active.entry)[0] : 0,
+              feedLocal(d, support(d, this.layout.workStops[d.id]?.outlet ?? 1))[0],
+            )
+          : d.kind === 'cnc'
+            ? Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25))
+            : d.kind === 'conveyor'
+              ? Math.ceil(this.layout.beltDistances[d.id].at(-1)! / 2)
+              : 2;
       u.duration = Math.max(minimum, 2, Math.ceil(travel + base));
       u.remaining = u.duration * (1 - (u.active.belt ?? 0));
       u.mode = 'busy';
@@ -862,6 +875,12 @@ export class Factory {
       return;
     const s = this.state;
     let part = u.active;
+    if (d.kind === 'source' && part.id < 0) {
+      s.trayPools![d.id].push(part.tray!);
+      this.log(d.id, 'process', '空托盘 P' + part.tray + ' 已入盘仓');
+      this.finish(d, u);
+      return;
+    }
     if (d.kind === 'inspection' && part.id > 0 && u.inspected !== part.id) {
       u.inspected = part.id;
       const forced = u.nextInspection;

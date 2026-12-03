@@ -123,6 +123,7 @@ function armBranch(
   task: ArmPlan['task'],
   winding: number,
   guided: boolean,
+  detour = false,
 ): ArmPlan | string {
   const scale = scales(robot),
     lift = 0.18 * scale[1];
@@ -161,9 +162,21 @@ function armBranch(
     fixtureAt = [start, stops.at(-1)!.t];
   };
   if (task === 'unload') fixture('工装松夹');
+  const mid = hover(between(pick, place, 0.5));
+  if (detour) {
+    mid[0] += 0.45 * (robot.x - mid[0]);
+    mid[2] += 0.45 * (robot.z - mid[2]);
+  }
+  const bypass = (v: XYZ): XYZ => [
+    v[0] + mid[0] - (pick[0] + place[0]) / 2,
+    v[1] + lift,
+    v[2] + mid[2] - (pick[2] + place[2]) / 2,
+  ];
   if (
     !aim(hover(pick), 0, '提起工件') ||
-    (guided && !aim(hover(between(pick, place, 0.5)), 0, '转运工件')) ||
+    (detour && !aim(bypass(pick), 0, '避开上料架')) ||
+    (guided && !aim(mid, 0, '转运工件')) ||
+    (detour && !aim(bypass(place), 0, '接近交接位')) ||
     !aim(hover(place), 0, '转运工件') ||
     !aim(place, 0, '下降放件')
   )
@@ -245,7 +258,8 @@ function armBranch(
           const ez = Math.max(0, Math.abs(s * dx + c * dz) - box.hz);
           return ex * ex + ez * ez < radius * radius;
         });
-        if (hit) return '所持工件与 ' + hit.id + ' 干涉';
+        if (hit)
+          return '所持工件与 ' + hit.id + ' 干涉（' + [x, y, z].map((v) => v.toFixed(2)).join(', ') + ' m）';
       }
     }
   }
@@ -269,12 +283,18 @@ export function armPlan(
   obstacles: { id: string; box: Box2 }[],
   withCarrier = false,
   task?: ArmPlan['task'],
+  feeder = false,
 ): ArmPlan | string {
   // +180° and -180° both point down at a stop. Mixing them flips the payload between stops.
   const options = [180, -180].map((w) => {
     const direct = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, false);
     if (typeof direct !== 'string' || !direct.includes('干涉')) return direct;
-    return armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, true);
+    const guided = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, true);
+    if (typeof guided === 'string' && feeder && guided.includes('干涉')) {
+      const around = armBranch(robot, from, to, pick, place, obstacles, withCarrier, task, w, true, true);
+      if (typeof around !== 'string') return around;
+    }
+    return guided;
   });
   const valid = options.filter((p): p is ArmPlan => typeof p !== 'string');
   return valid.sort((a, b) => a.duration - b.duration)[0] ?? [...new Set(options)].join(' / ');

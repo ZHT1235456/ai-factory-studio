@@ -80,8 +80,9 @@ test('机器人向供给站送回最后一个托盘，退让结束后才允许�
     f.tick();
     f.check();
     if (previousJob) assert.equal(f.state.created, issued);
-    if (f.state.units.ARM.job && f.state.trayPools!.IN.length) {
+    if (f.state.units.ARM.job && f.state.units.IN.queue.some((part) => part.id < 0)) {
       withdrawals.add(f.state.good);
+      assert.equal(f.state.trayPools!.IN.length, 0);
       assert.equal(f.settled(), false);
     }
   }

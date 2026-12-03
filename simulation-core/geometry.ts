@@ -48,6 +48,26 @@ export function local(d: Device, xyz: XYZ): XYZ {
   return [(x * Math.cos(r) - z * Math.sin(r)) / sx, xyz[1] / sy, (x * Math.sin(r) + z * Math.cos(r)) / sz];
 }
 export const deckHeight = 0.875;
+export const blankPitch = 0.244;
+export const shuttleClearance = 0.018;
+export function feedDimensions(d: Device) {
+  const [sx, sy, sz] = scales(d);
+  const deck = deckHeight * sy;
+  const x = d.palletCount ? 0.35 * sx : Math.max(0.1 * sx, -1.1 * sx + 2 * blankPitch + 0.132);
+  return {
+    x,
+    deck,
+    left: -1.1 * sx,
+    right: 1.1 * sx,
+    rawZ: -0.54 * sz,
+    rawLeft: x - 2 * blankPitch - 0.13,
+    bankZ: 0.51 * sz,
+    rawBed: deck + 0.095,
+    shelf: deck + shuttleClearance,
+    beam: deck + 0.095 + 0.435,
+    depth: 1.7 * sz,
+  };
+}
 export const assemblyDeck = 1.02;
 export const assemblyLane = 0.26;
 export const pressGuideBottom = 1.475;
@@ -255,6 +275,25 @@ export function envelopes(d: Device): Box2[] {
       return [box(d, 0, 0, 1.5, 0.9, 0.875)];
     case 'robot':
       return [box(d, 0, 0, 0.79, 0.75, 0.46)];
+    case 'source': {
+      const h = feedDimensions(d),
+        [sx, sy, sz] = scales(d);
+      const fixture = (x: number, z: number, width: number, depth: number, top: number, base: number) =>
+        box(d, x / sx, z / sz, width / sx, depth / sz, top / sy, base / sy);
+      const front = h.x + 0.14;
+      return [
+        box(d, 0, 0, s[3], s[4], deckHeight),
+        fixture((h.rawLeft + front) / 2, h.rawZ, front - h.rawLeft, 0.28, h.rawBed + 0.17, h.deck),
+        fixture(h.x - 2 * blankPitch, h.rawZ, 0.248, 0.25, h.rawBed + 0.626, h.rawBed + 0.15),
+        fixture(h.x - 2 * blankPitch, h.rawZ, 0.16, 0.285, h.rawBed + 0.248, h.rawBed + 0.13),
+        fixture(h.x, h.rawZ / 2, 0.396, 0.24 - h.rawZ, h.beam + 0.049, h.beam - 0.076),
+        ...[-1, 1].map((side) => fixture(h.x + 0.173 * side, h.rawZ - 0.083, 0.046, 0.052, h.beam, h.deck)),
+        fixture(h.x, h.rawZ / 2, 0.14, 0.36 - h.rawZ, h.beam - 0.06, h.deck + 0.073),
+        ...(d.palletCount
+          ? [fixture(h.x, h.bankZ, 0.45, 0.27, h.shelf + d.palletCount * carrierHeight + 0.09, h.deck)]
+          : []),
+      ];
+    }
     case 'cnc':
       return [box(d, 0, 0, 3.16, 2.19, 2.6), box(d, 0, 1.42, 1.4, 0.9, deckHeight)];
     case 'warehouse':
@@ -328,11 +367,7 @@ export function armEnvelopes(d: Device): Box2[] {
       return [deck, ...rails];
     }).flat();
   }
-  if (d.kind === 'source' || d.kind === 'sink')
-    return [
-      { ...body[0], top: deckHeight * sy },
-      box(d, 0, -0.54, 1.8, 0.45, d.kind === 'source' ? 1.1 : 0.87),
-    ];
+  if (d.kind === 'sink') return [{ ...body[0], top: deckHeight * sy }, box(d, 0, -0.54, 1.8, 0.45, 0.87)];
   if (d.kind === 'inspection')
     return [
       { ...body[0], top: deckHeight * sy },

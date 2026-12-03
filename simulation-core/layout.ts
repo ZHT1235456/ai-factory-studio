@@ -12,6 +12,7 @@ import {
   type XYZ,
 } from './geometry';
 import { length, planRoute } from './route';
+import { feedObstruction } from './sourceFeed';
 import { productive, transportLinks, type Device, type Point, type Project } from './project';
 
 export interface LayoutIssue {
@@ -129,6 +130,13 @@ export function compileLayout(p: Project): Layout {
   }
   for (let i = 0; i < bodies.length; i++) {
     const { d, boxes } = bodies[i];
+    if (d.kind === 'source') {
+      const obstruction = feedObstruction(d);
+      if (obstruction) {
+        blocked.add(d.id);
+        issue([d.id], obstruction);
+      }
+    }
     if (d.kind === 'conveyor') {
       layout.beltDistances[d.id] = conveyorDistances(d, layout.workStops[d.id]);
       if (!conveyorFits(d, false)) {
@@ -236,6 +244,7 @@ export function compileLayout(p: Project): Layout {
           near,
           p.devices.some((d) => !!d.palletCount),
           task,
+          near.some((o) => byId.get(o.id)?.kind === 'source'),
         );
         if (typeof result === 'string') issue([a.id, arm.id, b.id], result);
         else layout.plans[keyOfPlan(arm.id, a.id, b.id)] = result;
