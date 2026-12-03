@@ -1,0 +1,62 @@
+{
+  "reference_version": "0.6.4",
+  "updated_version": "0.6.5",
+  "dataset_seed": 18800129,
+  "interval_s": 12,
+  "forecast_steps": 1,
+  "weights": "experiments/circulation-v4-cpu/weights.json",
+  "reference": {
+    "episodes": 24,
+    "windows": 1353,
+    "normalized_rmse_26": 0.46374043073811816,
+    "metrics": {
+      "WIP": {
+        "model_mae": 0.30617344162267934,
+        "persistence_mae": 0.4146341463414634
+      },
+      "good12s": {
+        "model_mae": 0.10162908729861393,
+        "persistence_mae": 0.35698447893569846
+      },
+      "freePallets": {
+        "model_mae": 0.14794088972546657,
+        "persistence_mae": 0.1714708056171471
+      },
+      "returnPallets": {
+        "model_mae": 0.2658407961884324,
+        "persistence_mae": 0.35698447893569846
+      },
+      "reworkWip": {
+        "model_mae": 0.03699619833740929,
+        "persistence_mae": 0.020694752402069475
+      }
+    }
+  },
+  "updated": {
+    "episodes": 24,
+    "windows": 1353,
+    "normalized_rmse_26": 0.4642921208752991,
+    "metrics": {
+      "WIP": {
+        "model_mae": 0.3074545792546537,
+        "persistence_mae": 0.4131559497413156
+      },
+      "good12s": {
+        "model_mae": 0.10399089441692802,
+        "persistence_mae": 0.35698447893569846
+      },
+      "freePallets": {
+        "model_mae": 0.1478846385373511,
+        "persistence_mae": 0.1714708056171471
+      },
+      "returnPallets": {
+        "model_mae": 0.2678782505315761,
+        "persistence_mae": 0.35698447893569846
+      },
+      "reworkWip": {
+        "model_mae": 0.03714258983129917,
+        "persistence_mae": 0.020694752402069475
+      }
+    }
+  }
+}
