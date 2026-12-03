@@ -75,6 +75,7 @@ export function Dialogs() {
   const titles: Record<string, string> = {
     project: '项目管理',
     circulation: '生产闭环',
+    stationRates: '生产闭环',
     orders: '生产工单',
     guide: '新手向导',
     unsaved: '保存项目修改？',
@@ -118,7 +119,9 @@ export function Dialogs() {
           <Button label="关闭对话框" icon={X} onClick={close} />
         </header>
         <div className="dialog-body">
-          {dialog === 'circulation' && <Circulation />}
+          {(dialog === 'circulation' || dialog === 'stationRates') && (
+            <Circulation showRates={dialog === 'stationRates'} />
+          )}
           {dialog === 'orders' && <Orders />}
           {dialog === 'guide' && (
             <div className="guide-intro">

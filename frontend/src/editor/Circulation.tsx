@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { change, openOrders, send, set, useStudio } from './store';
 import { Button, Num } from './widgets';
 import { productive, scheduledOrders, type Circuit } from '../../../simulation-core/project';
-import { orderCounts } from '../../../simulation-core/engine';
+import { orderCounts, statusName, WINDOW } from '../../../simulation-core/engine';
+import { driveLabel, stationRate } from '../../../simulation-core/stationRates';
 import { atArm, keyOfPlan } from '../../../simulation-core/armMotion';
 
 export function DispatchStrip() {
   const s = useStudio(),
     d = s.sim?.dispatch,
     last = d?.last,
-    applied = d?.current ?? last;
+    applied = d?.current ?? (last && last.t + WINDOW === s.sim?.t ? last : undefined);
   const cells = Object.values(s.layout?.plans ?? {}).filter((p) => p.task === 'load');
   const cell = cells.find((p) => s.selected.includes(p.robot) || s.selected.includes(p.to)) ?? cells[0];
   const arm = cell && s.sim?.units[cell.robot],
@@ -47,16 +48,20 @@ export function DispatchStrip() {
         {s.p.order - (s.sim?.good ?? 0) - (s.metrics?.wip ?? 0)} 件
       </small>
       {s.orderConfirmed && d?.enabled && (
-        <small>
+        <button
+          className="station-link"
+          aria-label="查看设备调速"
+          onClick={() => set({ dialog: 'stationRates' })}
+        >
           {s.sim?.deliveredAt !== undefined
             ? '工单已交付'
             : applied
-              ? (applied.limited ? '停机限投 · ' : '') +
-                ['投料', '主轴', '物流']
-                  .map((n, i) => n + ' ' + Math.round(100 * applied.action[i]) + '%')
-                  .join(' · ')
-              : '等待下个 12 秒控制窗'}
-        </small>
+              ? '设备调速 · 已调整 ' +
+                Object.values(applied.rates ?? {}).filter((r) => r !== 1).length +
+                ' 台'
+              : '设备调速 · 等待下个控制窗'}{' '}
+          ›
+        </button>
       )}
       {last && (
         <small>
@@ -220,10 +225,68 @@ function CircuitEditor() {
   );
 }
 
-export function Circulation() {
+function StationPanel() {
+  const { sim, p } = useStudio();
+  if (!sim) return null;
+  const { current, last, enabled } = sim.dispatch ?? {};
+  const window =
+    enabled && sim.good < p.order
+      ? (current ?? (last && last.t + WINDOW === sim.t ? last : undefined))
+      : undefined;
+  return (
+    <>
+      <p>
+        {sim.good >= p.order
+          ? '工单已交付'
+          : !enabled
+            ? '手动控制'
+            : !window
+              ? '等待下个控制窗'
+              : (current ? '执行中 ' : '上一窗 ') + window.t + '–' + (window.t + WINDOW) + ' 秒'}
+        {' · 整线' +
+          ['投料', '主轴', '物流'].map((v, i) => v + ' ' + Math.round(sim.action[i] * 100) + '%').join(' / ')}
+      </p>
+      <table className="station-table" aria-label="逐台设备调速">
+        <thead>
+          <tr>
+            {['设备', '控制量', '指令倍率', '运行状态', '累计积压'].map((label) => (
+              <th key={label}>{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {p.devices
+            .filter((d) => driveLabel[d.kind])
+            .map((d) => {
+              const u = sim.units[d.id],
+                rate = stationRate(d, window?.rates);
+              return (
+                <tr key={d.id}>
+                  <th scope="row">{d.id}</th>
+                  <td>{driveLabel[d.kind]}</td>
+                  <td className={window && rate !== 1 ? 'changed-rate' : undefined}>
+                    {!window ? '—' : rate === 0 ? '暂缓新料' : Math.round(100 * rate) + '%'}
+                  </td>
+                  <td title={u.reason}>{statusName[u.mode]}</td>
+                  <td>{d.kind === 'conveyor' ? (u.pileSeconds ?? 0) + ' 秒' : '—'}</td>
+                </tr>
+              );
+            })}
+        </tbody>
+      </table>
+      <p>
+        100%
+        为当前整线设置下的基础速度。设备按可达速度运行，交接区占用时等候。暂缓新料期间仍可接回空盘和返修件。
+      </p>
+      <p>同一辊道至少两个载荷同时停留一秒，累计积压增加一秒。</p>
+    </>
+  );
+}
+
+export function Circulation({ showRates = false }: { showRates?: boolean }) {
   const s = useStudio(),
     snap = s.sim;
-  const [tab, T] = useState('工单');
+  const [tab, T] = useState(showRates ? '设备调速' : '工单');
   if (!snap) return null;
   const rows = scheduledOrders(s.p);
   const compare = (acceptance: boolean) => {
@@ -233,7 +296,7 @@ export function Circulation() {
   return (
     <div className="loop-dialog">
       <div className="loop-tabs">
-        {['工单', '回路', '对照'].map((v) => (
+        {['工单', '设备调速', '回路', '对照'].map((v) => (
           <Button key={v} label={v} active={v === tab} onClick={() => T(v)}>
             {v}
           </Button>
@@ -283,10 +346,11 @@ export function Circulation() {
           </Button>
         </>
       )}
+      {tab === '设备调速' && <StationPanel />}
       {tab === '回路' && <CircuitEditor />}
       {tab === '对照' && (
         <>
-          <p>本线对照从当前快照分别执行固定节拍与自动调度，最多推进 1800 个仿真秒。</p>
+          <p>从同一快照分别执行固定节拍、整线调度和逐台调速，最多推进 1800 个仿真秒。</p>
           <p>20 件验收从零开始，安排一次返修、一次报废，并在第 110–155 秒停掉 CNC-02。</p>
           <div className="dialog-actions">
             <Button label="从当前快照对照" disabled={s.comparing} onClick={() => compare(false)}>
@@ -296,7 +360,7 @@ export function Circulation() {
               运行 20 件验收
             </Button>
           </div>
-          {s.comparing && <p role="status">正在复演两种控制策略…</p>}
+          {s.comparing && <p role="status">正在复演三种控制策略…</p>}
           {s.comparison && (
             <table aria-label="调度对照结果">
               <caption>
@@ -306,7 +370,8 @@ export function Circulation() {
                 <tr>
                   <th>指标</th>
                   <th>固定节拍</th>
-                  <th>自动调度</th>
+                  <th>整线调度</th>
+                  <th>逐台调速</th>
                 </tr>
               </thead>
               <tbody>
@@ -318,6 +383,7 @@ export function Circulation() {
                     '返修次数',
                     '结束在制 / 可用托盘',
                     '最高在制',
+                    '辊道积压时间',
                     ...(s.comparison[0].acceptance ? ['停机期间最高在制'] : []),
                     '复演结束时刻',
                     '期间耗电',
@@ -326,15 +392,20 @@ export function Circulation() {
                   <tr key={name}>
                     <td>{name}</td>
                     {s.comparison!.map((r) => (
-                      <td key={String(r.automatic)}>
+                      <td key={r.policy}>
                         {
                           [
-                            r.settled ? '已收工' : r.good === r.target ? '已交付，等待回送或设备归位' : '到时未完成',
+                            r.settled
+                              ? '已收工'
+                              : r.good === r.target
+                                ? '已交付，等待回送或设备归位'
+                                : '到时未完成',
                             r.delivery === null ? '—' : r.delivery + ' 秒',
                             r.created + ' / ' + r.good + ' / ' + r.scrap,
                             r.reworks,
                             r.wip + ' / ' + r.freeTrays,
                             r.peakWip,
+                            r.accumulationSeconds + ' 秒',
                             ...(r.acceptance ? [r.stopPeak] : []),
                             r.end + ' 秒',
                             r.kWh.toFixed(3) + ' kWh',

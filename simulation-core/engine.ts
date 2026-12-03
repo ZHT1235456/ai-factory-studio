@@ -37,6 +37,7 @@ import {
   unitProgress,
 } from './materialFlow';
 import type { DispatchState } from './dispatch';
+import { stationRate, type StationRates } from './stationRates';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
 export type Mode = 'idle' | 'busy' | 'blocked' | 'fault' | 'charging';
 export const statusName: Record<Mode, string> = {
@@ -70,6 +71,8 @@ export interface Unit {
   busy: number;
   down: number;
   wait: number;
+  stillLoads?: number;
+  pileSeconds?: number;
   completed: number;
   loads?: number;
   unloads?: number;
@@ -179,6 +182,8 @@ export class Factory {
   private readonly transferZones: TransferZones;
   private readonly arms: Device[];
   private readonly carriers: Device[];
+  private readonly belts: Device[];
+  private readonly minDriveTime = new Map<string, number>();
   private roadThisTick: ReturnType<typeof carrierBox>[] = [];
   private readonly armPlans = new Map<string, ArmPlan[]>();
   state: Snapshot;
@@ -188,6 +193,7 @@ export class Factory {
     this.layout = layout ?? compileLayout(this.p);
     this.arms = this.nodes.filter((d) => d.kind === 'robot');
     this.carriers = this.nodes.filter((d) => d.kind === 'agv');
+    this.belts = this.nodes.filter((d) => d.kind === 'conveyor');
     this.normalEdges = new Set(this.p.links.map(([a, b]) => edgeKey(a, b)));
     const links = transportLinks(this.p);
     for (const c of this.p.circuits ?? []) {
@@ -219,6 +225,15 @@ export class Factory {
           .filter((x): x is Device => !!x),
       );
       this.byId.set(d.id, d);
+      if (d.kind === 'cnc')
+        this.minDriveTime.set(d.id, Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25)));
+      if (d.kind === 'conveyor')
+        this.minDriveTime.set(d.id, Math.max(2, Math.ceil(this.layout.beltDistances[d.id].at(-1)! / 2)));
+      if (d.kind === 'agv')
+        this.minDriveTime.set(
+          d.id,
+          Math.max(2, length(this.layout.routes[d.id]) / (1.35 * (unloadStart - loadEnd))),
+        );
       if (d.kind === 'conveyor' && !conveyorFits(d, true)) this.narrowBelts.add(d.id);
       if (d.kind === 'robot')
         this.armPlans.set(
@@ -580,7 +595,7 @@ export class Factory {
       return j ? [this.layout.plans[keyOfPlan(d.id, j.from, j.to)].sweep] : [];
     });
   }
-  private advanceArms() {
+  private advanceArms(rates?: StationRates) {
     for (const d of this.arms) {
       const u = this.state.units[d.id];
       if (u.repair || u.stopped || this.layout.obstructed.includes(d.id)) continue;
@@ -641,12 +656,16 @@ export class Factory {
         this.hold(d, u, '交接工位故障，保持当前关节和工件位置');
         continue;
       }
-      j.elapsed++;
+      const rate = stationRate(d, rates);
+      const nextEvent = [plan.gripAt, ...(plan.fixtureAt ?? []), plan.releaseAt, plan.duration].filter(
+        (t) => t > j.elapsed,
+      );
+      j.elapsed = Math.min(...nextEvent, j.elapsed + rate);
       u.remaining = plan.duration - j.elapsed;
       u.mode = 'busy';
       delete u.reason;
       u.busy++;
-      this.state.energy += (d.kw * 0.85) / 3600;
+      this.state.energy += (d.kw * 0.85 * (0.25 + 0.75 * rate ** 2)) / 3600;
       if (j.elapsed === plan.gripAt) {
         if (src.active?.id !== j.partId) throw Error('抓取工件与预约不一致 ' + d.id);
         u.active = src.active;
@@ -698,7 +717,7 @@ export class Factory {
     this.roadThisTick.push(...swept);
     return true;
   }
-  private process(d: Device, u: Unit) {
+  private process(d: Device, u: Unit, requestedRate: number) {
     const s = this.state,
       route = this.layout.routes[d.id];
     if (this.layout.obstructed.includes(d.id)) {
@@ -708,20 +727,22 @@ export class Factory {
     if (this.reserved(d.id)) return;
     if (d.kind === 'agv') {
       if (u.returnLeft) {
+        const rate = Math.min(requestedRate, u.returnTotal! / Math.max(2, length(route) / 1.05));
+        const left = Math.max(0, u.returnLeft - rate);
         const f = u.returnLeft / u.returnTotal!,
-          next = (u.returnLeft - 1) / u.returnTotal!;
+          next = left / u.returnTotal!;
         const p = atDistance(route, next);
         if (!this.canDrive(d, u.position, p, route, f, next)) {
           this.hold(d, u, '返程路线有车，等待让行');
           return;
         }
         u.position = p;
-        u.returnLeft--;
+        u.returnLeft = left;
         u.mode = u.returnLeft ? 'busy' : 'idle';
         delete u.reason;
         u.busy++;
-        u.charge = Math.max(0, u.charge - 0.08);
-        s.energy += (d.kw * 0.55) / 3600;
+        u.charge = Math.max(0, u.charge - 0.08 * rate);
+        s.energy += (d.kw * 0.55 * (0.25 + 0.75 * rate ** 2)) / 3600;
         return;
       }
       if (u.mode === 'charging' || (!u.active && !u.queue.length && u.charge < 16)) {
@@ -761,11 +782,9 @@ export class Factory {
               u.active.entry ? feedLocal(d, u.active.entry)[0] : 0,
               feedLocal(d, support(d, this.layout.workStops[d.id]?.outlet ?? 1))[0],
             )
-          : d.kind === 'cnc'
-            ? Math.max(8, Math.ceil((6 * d.depth * d.scale) / 2.25))
-            : d.kind === 'conveyor'
-              ? Math.ceil(this.layout.beltDistances[d.id].at(-1)! / 2)
-              : 2;
+          : d.kind === 'agv'
+            ? 2
+            : (this.minDriveTime.get(d.id) ?? 2);
       u.duration = Math.max(minimum, 2, Math.ceil(travel + base));
       u.remaining = u.duration * (1 - (u.active.belt ?? 0));
       u.mode = 'busy';
@@ -785,6 +804,9 @@ export class Factory {
       s.energy += (d.kw * 0.12) / 3600;
       return;
     }
+    const rate =
+      d.kind === 'source' ? 1 : Math.min(requestedRate, u.duration / (this.minDriveTime.get(d.id) ?? 2));
+    const powerFactor = 0.25 + 0.75 * rate ** 2;
     if (d.kind === 'conveyor') {
       if (this.narrowBelts.has(d.id) && (u.active.tray || u.queue.some((p) => p.tray))) {
         this.hold(d, u, '输送面过窄，托盘停止前进');
@@ -800,7 +822,7 @@ export class Factory {
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const start = item.belt ?? 0;
-        item.belt = Math.max(start, Math.min(bound, start + 1 / u.duration));
+        item.belt = Math.max(start, Math.min(bound, start + rate / u.duration));
         moved ||= item.belt > start + 1e-8;
         if (item.belt > 1 - 1e-8) item.belt = 1;
         if (i + 1 < items.length)
@@ -810,7 +832,7 @@ export class Factory {
       if (waiting) {
         this.hold(d, u, zones[0].target + ' 交接区占用，辊道积放');
         if (moved) u.busy++;
-        s.energy += (d.kw * (moved ? 0.85 : 0.12)) / 3600;
+        s.energy += (d.kw * (moved ? 0.85 * powerFactor : 0.12)) / 3600;
         return;
       }
     } else if (u.remaining > 0) {
@@ -823,7 +845,7 @@ export class Factory {
         }
       }
       const f = unitProgress(u),
-        nextRemaining = Math.max(0, u.remaining - 1);
+        nextRemaining = Math.max(0, u.remaining - rate);
       const requested = 1 - nextRemaining / u.duration;
       const zones = this.transferZones.forLoad(d, u.active);
       const after = limitDischarge(d, this.layout, u, u.active, f, requested, zones);
@@ -839,7 +861,7 @@ export class Factory {
           return;
         }
         u.position = pos;
-        u.charge = Math.max(0, u.charge - 0.15 - 0.12 * s.action[2]);
+        u.charge = Math.max(0, u.charge - (0.15 + 0.12 * s.action[2]) * rate);
       }
       u.remaining = after === requested ? nextRemaining : u.duration * (1 - after);
       if (d.robotTended && !u.remaining && u.active.id > 0) {
@@ -852,7 +874,7 @@ export class Factory {
       u.mode = 'busy';
       delete u.reason;
     }
-    s.energy += (d.kw * (d.kind === 'cnc' ? 0.45 + 1.4 * s.action[1] ** 2 : 0.85)) / 3600;
+    s.energy += (d.kw * (d.kind === 'cnc' ? 0.45 + 1.4 * s.action[1] ** 2 : 0.85) * powerFactor) / 3600;
   }
   private issueFor(id: string) {
     const i = this.layout.issues.find((i) => i.devices.includes(id));
@@ -999,14 +1021,23 @@ export class Factory {
     }
     this.finish(d, u);
   }
-  tick(action: Action = this.state.action) {
+  tick(action: Action = this.state.action, rates?: StationRates) {
     const s = this.state;
+    const positions = new Map<Part, number>();
+    for (const d of this.belts) {
+      const u = s.units[d.id];
+      if (u.active) positions.set(u.active, u.active.belt ?? 0);
+      for (const part of u.queue) positions.set(part, part.belt ?? 0);
+    }
     s.action = action.map((x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0.5)) as Action;
     s.t++;
     this.transferZones.sample(s);
     this.roadThisTick = [];
     for (const d of this.nodes) {
       const u = s.units[d.id];
+      const rate = stationRate(d, rates);
+      if (d.kind === 'source' && rate > 0 && rate !== 1 && s.nextRelease[d.id] > s.t - 1)
+        s.nextRelease[d.id] = Math.max(s.t, s.nextRelease[d.id] + 1 - rate);
       if (u.stopped) {
         u.mode = 'fault';
         u.down++;
@@ -1022,9 +1053,15 @@ export class Factory {
         continue;
       }
       if (d.kind === 'robot') continue;
-      if (d.kind === 'source' && !u.active && !u.queue.length && !this.layout.obstructed.includes(d.id))
+      if (
+        d.kind === 'source' &&
+        rate > 0 &&
+        !u.active &&
+        !u.queue.length &&
+        !this.layout.obstructed.includes(d.id)
+      )
         this.release(d, u);
-      this.process(d, u);
+      this.process(d, u, rate);
       if (
         d.kind === 'source' &&
         !u.active &&
@@ -1039,7 +1076,13 @@ export class Factory {
       }
     }
     for (const d of this.nodes) if (d.kind !== 'robot') this.transfer(d, s.units[d.id]);
-    this.advanceArms();
+    this.advanceArms(rates);
+    for (const d of this.belts) {
+      const u = s.units[d.id];
+      const still = (p: Part) => Math.abs((p.belt ?? 0) - (positions.get(p) ?? Infinity)) < 1e-8;
+      u.stillLoads = u.queue.reduce((n, p) => n + Number(still(p)), Number(!!u.active && still(u.active)));
+      u.pileSeconds = (u.pileSeconds ?? 0) + Number(u.stillLoads >= 2);
+    }
     return s;
   }
   settled() {

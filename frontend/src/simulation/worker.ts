@@ -7,13 +7,14 @@ import {
 } from '../../../simulation-core/project';
 import { layoutTrajectory, loopTrajectory } from '../../../simulation-core/data';
 import { layoutContext } from '../../../simulation-core/layoutContext';
-import { cem, rollout, type Weights } from '../../../simulation-core/model';
+import { cem, type Weights } from '../../../simulation-core/model';
 import baseWeights from '../../../experiments/topology-v3-cpu/weights.json';
 import loopWeights from '../../../experiments/circulation-v4-cpu/weights.json';
 import {
   acceptanceLine,
   compareDispatch,
   controlledTick,
+  dispatchForecast,
   enableDispatch,
   forecastLimits,
   observation,
@@ -71,11 +72,17 @@ function modelName() {
 function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
   if (!sim) return;
   let upcoming: Snapshot | null = null;
-  if (playing || fraction > 0) {
+  const newWindow =
+    orderConfirmed &&
+    sim.state.dispatch?.enabled &&
+    sim.state.t % WINDOW === 0 &&
+    sim.state.good < sim.p.order;
+  if (playing || fraction > 0 || newWindow) {
     preview.set_state(sim.state);
     controlledTick(preview, weights, context, { ...clock });
-    upcoming = preview.state;
+    if (playing || fraction > 0) upcoming = preview.state;
   }
+  const decision = sim.state.dispatch?.current ?? (newWindow ? preview.state.dispatch?.current : undefined);
   const sample = frames.filter((_, i) => i % 3 === 0);
   const current = rollingObservation(cursor), previous = rollingObservation(cursor - WINDOW);
   const lanes = Object.fromEntries(
@@ -102,19 +109,22 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
     modelName: modelName(),
     outlook:
       weights && frames.length && sim.nodes.length
-        ? rollout(
+        ? dispatchForecast(
+            sim,
             weights,
             previous,
             current,
-            Array(4).fill(sim.state.action),
+            Array(4).fill(decision?.action ?? sim.state.action),
             context,
             forecastLimits(sim, 4),
+            decision,
           )
         : null,
     previous,
     lanes,
     series: sample.map((f) => [f.s.t, f.s.created - f.s.good - f.s.scrap, f.s.good, f.s.energy]),
   });
+  return decision;
 }
 function recordIntervention() {
   if (cursor < frames.length - 1 && JSON.stringify(frames[cursor].s) !== JSON.stringify(sim.state))
@@ -296,7 +306,14 @@ self.onmessage = (e) => {
         publish();
         const test = m.acceptance ? acceptanceLine() : sim;
         const w = m.acceptance ? loopWeights : weights;
-        const results = compareDispatch(test, w, m.acceptance ? windowClock(test, w) : clock, !!m.acceptance);
+        const results = compareDispatch(
+          test,
+          w,
+          m.acceptance ? windowClock(test, w) : clock,
+          !!m.acceptance,
+          1800,
+          true,
+        );
         postMessage({ type: 'comparison', revision, results });
         break;
       }
@@ -313,13 +330,13 @@ self.onmessage = (e) => {
         if (!weights) throw Error('尚未加载已训练模型');
         playing = false;
         fraction = 0;
-        publish();
+        const decision = publish();
         const start = performance.now(),
           x = rollingObservation(cursor),
           previous = rollingObservation(cursor - WINDOW),
           limits = forecastLimits(sim, m.horizon),
           strategies: { name: string; actions: Action[] }[] = [
-            { name: '当前设置', actions: Array(m.horizon).fill(sim.state.action) },
+            { name: '当前设置', actions: Array(m.horizon).fill(decision?.action ?? sim.state.action) },
             { name: '候选策略', actions: Array(m.horizon).fill(m.action) },
           ];
         if (m.plan)
@@ -327,14 +344,16 @@ self.onmessage = (e) => {
             name: 'CEM 推荐',
             actions: cem(weights, previous, x, sim.p.seed + sim.state.t, m.horizon, 36, 4, context, limits).actions,
           });
-        const branches = strategies.map((s) => {
+        const branches = strategies.map((s, index) => {
           const now = performance.now();
-          const pred = rollout(weights, previous, x, s.actions, context, limits);
+          const committed = index === 0 ? decision : undefined;
+          const pred = dispatchForecast(sim, weights, previous, x, s.actions, context, limits, committed);
           const inference = performance.now() - now;
           const fork = new Factory(sim.p, sim.get_state(), sim.layout);
           const truth = s.actions.map((a) => {
             const before = [fork.state.good, fork.state.energy, fork.state.scrap];
-            for (let i = 0; i < WINDOW && !fork.settled(); i++) fork.tick(a);
+            for (let i = 0; i < WINDOW && !fork.settled(); i++)
+              fork.tick(a, committed && fork.state.t < committed.t + WINDOW ? committed.rates : undefined);
             const row = observation(fork, weights);
             row[8] = fork.state.good - before[0];
             row[9] = fork.state.energy - before[1];

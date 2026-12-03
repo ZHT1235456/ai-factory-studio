@@ -293,8 +293,10 @@ def smoke():
         dialog.get_by_role("button", name="运行20件验收").click()
         results = dialog.get_by_role("table", name="调度对照结果")
         results.wait_for(timeout=45000)
-        assert results.get_by_text("21 / 20 / 1", exact=True).count() == 2
-        assert results.get_by_text("0 / 6", exact=True).count() == 2
+        assert results.get_by_text("21 / 20 / 1", exact=True).count() == 3
+        assert results.get_by_text("0 / 6", exact=True).count() == 3
+        assert results.get_by_role("columnheader", name="逐台调速").is_visible()
+        assert results.get_by_text("辊道积压时间", exact=True).is_visible()
         page.screenshot(path=str(out / "dispatch-comparison.png"))
         dialog.get_by_role("button", name="关闭对话框").click()
         checks.append("automatic dispatch switch, physical routes, same-snapshot 20-good acceptance")
@@ -304,10 +306,35 @@ def smoke():
         page.get_by_text("00:00:01", exact=True).first.wait_for()
         checks.append("single step")
         live.get_by_text("当前快照 · 00:00:01").wait_for()
+        # Step through the real controller to a window with different drives on the two conveyors.
+        page.get_by_role("button", name="单步运行", exact=True).evaluate(
+            "button => { for (let i = 0; i < 65; i++) button.click(); }"
+        )
+        expect(page.locator(".terminal-head > code")).to_have_text("00:01:06", timeout=30000)
+        page.get_by_role("button", name="查看设备调速").click()
+        rates = dialog.get_by_role("table", name="逐台设备调速")
+        expect(rates.get_by_role("rowheader", name="CV-01")).to_be_visible()
+        expect(rates.get_by_role("rowheader", name="CV-02")).to_be_visible()
+        expect(rates.get_by_role("rowheader", name="IN-01")).to_be_visible()
+        expect(rates.get_by_role("row", name="IN-01 新料放行", exact=False)).to_contain_text("暂缓新料")
+        expect(rates.get_by_role("row", name="CV-01 辊道速度", exact=False)).to_contain_text("65%")
+        expect(rates.get_by_role("row", name="CV-02 辊道速度", exact=False)).to_contain_text("125%")
+        expect(rates.get_by_role("row", name="CNC-01 加工进给", exact=False)).to_contain_text("125%")
+        expect(rates.get_by_role("row", name="CNC-02 加工进给", exact=False)).to_contain_text("100%")
+        page.screenshot(path=str(out / "station-rates.png"))
+        dialog.get_by_role("button", name="关闭对话框").click()
+        switch.click()
+        page.get_by_role("button", name="查看工单与闭环").click()
+        dialog.get_by_role("button", name="设备调速", exact=True).click()
+        expect(dialog.get_by_text("手动控制", exact=False)).to_be_visible()
+        assert rates.get_by_text("100%", exact=True).count() == 0
+        dialog.get_by_role("button", name="关闭对话框").click()
+        switch.click()
+        checks.append("per-device speed commands, accumulation counters and manual takeover")
         page.get_by_role("button", name="运行仿真", exact=True).click()
         live.get_by_text("实时推演", exact=False).wait_for()
         page.wait_for_function(
-            "!document.querySelector('.live-model-title small').textContent.includes('00:00:01')"
+            "!document.querySelector('.live-model-title small').textContent.includes('00:01:06')"
         )
         top = live.bounding_box()
         details = page.locator('.side .forecast-metrics').bounding_box()
@@ -316,9 +343,7 @@ def smoke():
             'height': details['y'] + details['height'] - top['y'],
         })
         page.get_by_role("button", name="暂停仿真", exact=True).click()
-        checks.append(
-            "automatic forecasts update on the main workspace while simulation runs"
-        )
+        checks.append("automatic forecasts update on the main workspace while simulation runs")
         page.get_by_role("button", name="注入故障", exact=True).click()
         page.get_by_role("button", name="立即维修", exact=True).click()
         checks.append("fault and repair")

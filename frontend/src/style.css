@@ -1677,6 +1677,15 @@ h4 small {
   padding: 2px 0;
   font-size: 11px;
 }
+.dispatch-strip .station-link {
+  text-align: left;
+  color: var(--muted);
+  font-size: 11px;
+}
+.station-table .changed-rate {
+  color: var(--amber);
+  font-weight: 600;
+}
 .cell-activity b {
   margin-right: 4px;
 }
