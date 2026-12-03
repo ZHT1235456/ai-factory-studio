@@ -1,0 +1,355 @@
+{
+  "order": 20,
+  "yield": 1,
+  "randomFailures": false,
+  "sourceCycleSeconds": 7,
+  "outageStation": "CNC-02",
+  "outageInterval": [
+    110,
+    155
+  ],
+  "controlWindowSeconds": 12,
+  "pileDefinition": "同一辊道至少两个载荷在连续两个仿真秒的位置相同，累计计秒。",
+  "results": [
+    {
+      "outage": false,
+      "seed": 609,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1563,
+      "settledSeconds": 1593,
+      "pileSeconds": {
+        "CV-01": 1284,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 4862,
+      "wipSeconds": 7669,
+      "kWh": 6.267943861142319,
+      "forecastMAE": 0.10644668741890403,
+      "windows": 131
+    },
+    {
+      "outage": false,
+      "seed": 609,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1495,
+      "settledSeconds": 1526,
+      "pileSeconds": {
+        "CV-01": 784,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2311,
+      "wipSeconds": 4960,
+      "kWh": 7.053405557368764,
+      "forecastMAE": 0.10237605347428982,
+      "windows": 125
+    },
+    {
+      "outage": false,
+      "seed": 412,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1551,
+      "settledSeconds": 1581,
+      "pileSeconds": {
+        "CV-01": 1287,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 4858,
+      "wipSeconds": 7667,
+      "kWh": 6.165804924181059,
+      "forecastMAE": 0.0975574704111224,
+      "windows": 130
+    },
+    {
+      "outage": false,
+      "seed": 412,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1479,
+      "settledSeconds": 1509,
+      "pileSeconds": {
+        "CV-01": 833,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2399,
+      "wipSeconds": 5018,
+      "kWh": 6.69142705899549,
+      "forecastMAE": 0.10371404575286017,
+      "windows": 124
+    },
+    {
+      "outage": false,
+      "seed": 809,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1578,
+      "settledSeconds": 1608,
+      "pileSeconds": {
+        "CV-01": 1309,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 4963,
+      "wipSeconds": 7828,
+      "kWh": 6.138294356468881,
+      "forecastMAE": 0.09159414151474263,
+      "windows": 132
+    },
+    {
+      "outage": false,
+      "seed": 809,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1497,
+      "settledSeconds": 1528,
+      "pileSeconds": {
+        "CV-01": 841,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2409,
+      "wipSeconds": 5062,
+      "kWh": 6.5967821058977725,
+      "forecastMAE": 0.10860429021120176,
+      "windows": 125
+    },
+    {
+      "outage": false,
+      "seed": 531,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1545,
+      "settledSeconds": 1576,
+      "pileSeconds": {
+        "CV-01": 1291,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 4898,
+      "wipSeconds": 7713,
+      "kWh": 5.887122900123095,
+      "forecastMAE": 0.10892738080920845,
+      "windows": 129
+    },
+    {
+      "outage": false,
+      "seed": 531,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1498,
+      "settledSeconds": 1529,
+      "pileSeconds": {
+        "CV-01": 835,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2476,
+      "wipSeconds": 5136,
+      "kWh": 6.7201317685233075,
+      "forecastMAE": 0.11359673659231666,
+      "windows": 125
+    },
+    {
+      "outage": false,
+      "seed": 731,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1557,
+      "settledSeconds": 1587,
+      "pileSeconds": {
+        "CV-01": 1295,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 4909,
+      "wipSeconds": 7736,
+      "kWh": 6.156182432141423,
+      "forecastMAE": 0.10537360008837075,
+      "windows": 130
+    },
+    {
+      "outage": false,
+      "seed": 731,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1484,
+      "settledSeconds": 1514,
+      "pileSeconds": {
+        "CV-01": 816,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2423,
+      "wipSeconds": 5057,
+      "kWh": 6.964055849030416,
+      "forecastMAE": 0.10483955796389427,
+      "windows": 124
+    },
+    {
+      "outage": true,
+      "seed": 609,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1589,
+      "settledSeconds": 1620,
+      "pileSeconds": {
+        "CV-01": 1318,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 5010,
+      "wipSeconds": 7870,
+      "kWh": 5.9052133560602,
+      "forecastMAE": 0.10192518028018119,
+      "windows": 133
+    },
+    {
+      "outage": true,
+      "seed": 609,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1524,
+      "settledSeconds": 1555,
+      "pileSeconds": {
+        "CV-01": 808,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2419,
+      "wipSeconds": 5070,
+      "kWh": 6.748786493393779,
+      "forecastMAE": 0.12140782419996439,
+      "windows": 127
+    },
+    {
+      "outage": true,
+      "seed": 412,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1597,
+      "settledSeconds": 1626,
+      "pileSeconds": {
+        "CV-01": 1335,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 5082,
+      "wipSeconds": 7969,
+      "kWh": 6.283551021341373,
+      "forecastMAE": 0.10814663930835193,
+      "windows": 134
+    },
+    {
+      "outage": true,
+      "seed": 412,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1549,
+      "settledSeconds": 1579,
+      "pileSeconds": {
+        "CV-01": 865,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2539,
+      "wipSeconds": 5256,
+      "kWh": 6.871108639947755,
+      "forecastMAE": 0.11676155683897747,
+      "windows": 130
+    },
+    {
+      "outage": true,
+      "seed": 809,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1589,
+      "settledSeconds": 1620,
+      "pileSeconds": {
+        "CV-01": 1316,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 5009,
+      "wipSeconds": 7877,
+      "kWh": 6.04809726909654,
+      "forecastMAE": 0.09956169956850747,
+      "windows": 133
+    },
+    {
+      "outage": true,
+      "seed": 809,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1542,
+      "settledSeconds": 1571,
+      "pileSeconds": {
+        "CV-01": 905,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2593,
+      "wipSeconds": 5296,
+      "kWh": 6.758180750963419,
+      "forecastMAE": 0.11606019903624801,
+      "windows": 129
+    },
+    {
+      "outage": true,
+      "seed": 531,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1589,
+      "settledSeconds": 1620,
+      "pileSeconds": {
+        "CV-01": 1337,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 5086,
+      "wipSeconds": 7972,
+      "kWh": 5.887832726435346,
+      "forecastMAE": 0.10801692042595425,
+      "windows": 133
+    },
+    {
+      "outage": true,
+      "seed": 531,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1545,
+      "settledSeconds": 1576,
+      "pileSeconds": {
+        "CV-01": 925,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2832,
+      "wipSeconds": 5538,
+      "kWh": 6.6275515002421646,
+      "forecastMAE": 0.11364020983883548,
+      "windows": 129
+    },
+    {
+      "outage": true,
+      "seed": 731,
+      "policy": "line",
+      "good": 20,
+      "deliverySeconds": 1614,
+      "settledSeconds": 1645,
+      "pileSeconds": {
+        "CV-01": 1340,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 5103,
+      "wipSeconds": 8022,
+      "kWh": 6.110177234819453,
+      "forecastMAE": 0.10410483531981772,
+      "windows": 135
+    },
+    {
+      "outage": true,
+      "seed": 731,
+      "policy": "stations",
+      "good": 20,
+      "deliverySeconds": 1535,
+      "settledSeconds": 1565,
+      "pileSeconds": {
+        "CV-01": 855,
+        "CV-02": 0
+      },
+      "inputBeltLoadSeconds": 2517,
+      "wipSeconds": 5206,
+      "kWh": 6.898984756342502,
+      "forecastMAE": 0.10691130207046645,
+      "windows": 128
+    }
+  ]
+}
