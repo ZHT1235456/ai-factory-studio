@@ -1,16 +1,16 @@
 import type { Device, Point, Project } from './project';
 import type { Layout } from './layout';
-import type { Part, Snapshot, Unit } from './engine';
+import type { Part, Snapshot } from './engine';
 import { atArm, keyOfPlan, restPose, tip } from './armMotion';
 import { atDistance } from './route';
-import { carrierPosition, loadPosition } from './carrier';
+import { carrierPosition } from './carrier';
+import { beltPoint, followBelt, materialPoint, unitProgress as progress } from './materialFlow';
 import { feedCycle, feedDimensions, feedLocal, feedMode, feedWorld, type FeedPose } from './sourceFeed';
 import {
   between,
   carrierHeight,
   carrierSeat,
   clamp01,
-  conveyorPoint,
   mix,
   partHalfHeight,
   smooth,
@@ -41,26 +41,6 @@ export interface SceneState {
   parts: Map<number, VisiblePart>;
   trays: Map<number, VisiblePart>;
 }
-const progress = (u?: Unit) => (u?.active ? clamp01(1 - u.remaining / u.duration) : 0);
-function beltPoint(d: Device, part: Part, f: number, layout: Layout): XYZ {
-  const stops = layout.workStops[d.id];
-  const target = conveyorPoint(d, f, stops, layout.beltDistances[d.id]);
-  if (part.entry && f < 0.12) {
-    const inlet = support(d, stops?.inlet ?? 0),
-      weight = 1 - smooth(f / 0.12);
-    for (let i = 0; i < 3; i++) target[i] += (part.entry[i] - inlet[i]) * weight;
-  }
-  return target;
-}
-function positionOf(d: Device, u: Unit, part: Part, f: number, layout: Layout): XYZ {
-  if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0, layout);
-  if (d.kind === 'agv') return loadPosition(d, layout.routes[d.id], f, part.entry, u.exit);
-  if (d.kind === 'robot' && u.job) {
-    const plan = layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
-    if (plan) return tip(d, atArm(plan, u.job.elapsed).joints);
-  }
-  return stationPoint(d, f, part.entry, layout.workStops[d.id]);
-}
 function partsOf(project: Project, layout: Layout, s: Snapshot) {
   const result = new Map<number, { visible: VisiblePart; part: Part; active: boolean }>();
   for (const d of project.devices) {
@@ -68,7 +48,7 @@ function partsOf(project: Project, layout: Layout, s: Snapshot) {
     if (!u) continue;
     for (const part of u.active ? [u.active, ...u.queue] : u.queue) {
       const active = u.active === part;
-      const point = positionOf(d, u, part, active ? progress(u) : 0, layout);
+      const point = materialPoint(d, u, part, active ? progress(u) : 0, layout);
       result.set(part.id, {
         visible: { id: part.id, owner: d.id, point, finishMachined: part.finishMachined },
         part,
@@ -219,28 +199,25 @@ export function sceneState(
         }
       }
     } else if (d.kind === 'conveyor') {
-      if (
-        v.active &&
-        (v.active.belt ?? 0) < 1 &&
-        current.get(v.active.id)?.visible.owner !== d.id &&
-        alpha < 1
-      ) {
-        const leaving = parts.get(v.active.id);
-        if (leaving) leaving.point = beltPoint(d, v.active, mix(v.active.belt ?? 0, 1, alpha), layout);
-      }
-      for (const item of u.active ? [u.active, ...u.queue] : u.queue) {
-        const prev = previous.get(item.id);
-        if (prev?.visible.owner === d.id) {
-          parts.get(item.id)!.point = beltPoint(
-            d,
-            item,
-            mix(prev.part.belt ?? 0, item.belt ?? 0, alpha),
-            layout,
-          );
+      let head: Part | undefined,
+        headF = 0;
+      for (const item of v.active ? [v.active, ...v.queue] : v.queue) {
+        const next = current.get(item.id),
+          sameBelt = next?.visible.owner === d.id;
+        const start = item.belt ?? 0;
+        // A curved or offset entry is nonlinear. Interpolating only the two ticks can
+        // otherwise let a following load run into its leader between those ticks.
+        let at = mix(start, sameBelt ? (next!.part.belt ?? 0) : 1, alpha);
+        if (head && at > start) at = Math.max(start, Math.min(at, followBelt(d, layout, head, headF, item)));
+        if (sameBelt || (start < 1 && alpha < 1)) {
+          const visible = parts.get(item.id);
+          if (visible) visible.point = beltPoint(d, item, at, layout);
         }
+        head = item;
+        headF = at;
       }
     } else if (same && (!pose.feed || pose.feed.mode === 'pass')) {
-      parts.get(u.active!.id)!.point = positionOf(d, u, u.active!, f, layout);
+      parts.get(u.active!.id)!.point = materialPoint(d, u, u.active!, f, layout);
     }
   }
   for (const [id, fixture] of fixtures) {

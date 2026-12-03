@@ -104,7 +104,13 @@ export function conveyorDistances(d: Device, stops: WorkStops = {}) {
   }
   return distances;
 }
-export function conveyorPoint(d: Device, f: number, stops: WorkStops = {}, distances: number[]): XYZ {
+export function conveyorPoint(
+  d: Device,
+  f: number,
+  stops: WorkStops = {},
+  distances: number[],
+  entry?: XYZ,
+): XYZ {
   let t = clamp01(f);
   if (distances.length > 2 && t > 0 && t < 1) {
     const metres = t * distances.at(-1)!;
@@ -117,7 +123,16 @@ export function conveyorPoint(d: Device, f: number, stops: WorkStops = {}, dista
     }
     t = (lo + (metres - distances[lo]) / (distances[hi] - distances[lo])) / (distances.length - 1);
   }
-  return support(d, mix(stops.inlet ?? 0, stops.outlet ?? 1, t));
+  const point = support(d, mix(stops.inlet ?? 0, stops.outlet ?? 1, t));
+  if (entry) {
+    const inlet = support(d, stops.inlet ?? 0);
+    const blend = Math.min(1, Math.max(0.12, (1.6 * distance(entry, inlet)) / distances.at(-1)!));
+    if (f < blend) {
+      const weight = 1 - smooth(f / blend);
+      for (let i = 0; i < 3; i++) point[i] += (entry[i] - inlet[i]) * weight;
+    }
+  }
+  return point;
 }
 // All support surfaces are expressed in the original model's local metres.
 function surface(d: Device, t: number): XYZ {

@@ -20,15 +20,22 @@ import {
   clamp01,
   cncGuardObstruction,
   conveyorFits,
-  conveyorPoint,
   distance,
   overlap,
-  partRadius,
   support,
   type XYZ,
 } from './geometry';
 import { carrierPosition, loadEnd, unloadStart } from './carrier';
 import { feedDimensions, feedLocal, feedMode, feedSeconds } from './sourceFeed';
+import {
+  beltLimit,
+  followBelt,
+  handoffPoint,
+  limitDischarge,
+  planarDistance,
+  TransferZones,
+  unitProgress,
+} from './materialFlow';
 import type { DispatchState } from './dispatch';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
 export type Mode = 'idle' | 'busy' | 'blocked' | 'fault' | 'charging';
@@ -169,6 +176,7 @@ export class Factory {
   private readonly returnRoutes = new Map<string, string[]>();
   private readonly reworkRoutes = new Map<string, Extract<Circuit, { kind: 'rework' }>>();
   private readonly narrowBelts = new Set<string>();
+  private readonly transferZones: TransferZones;
   private readonly arms: Device[];
   private readonly carriers: Device[];
   private roadThisTick: ReturnType<typeof carrierBox>[] = [];
@@ -218,6 +226,7 @@ export class Factory {
           Object.values(this.layout.plans).filter((p) => p.robot === d.id),
         );
     }
+    this.transferZones = new TransferZones(this.layout, this.outputs, this.nodes);
     this.state = {
       t: 0,
       rng: this.p.seed,
@@ -495,7 +504,7 @@ export class Factory {
   private permits(part: Part, from: string, to: string, offset = 0) {
     return part.nextStops ? part.nextStops[offset] === to : this.normalEdges.has(edgeKey(from, to));
   }
-  private canAccept(d: Device, part: Part, afterArrival = 1) {
+  private canAccept(d: Device, part: Part, entry: XYZ, afterArrival = 1) {
     const u = this.state.units[d.id];
     if (
       u.repair ||
@@ -522,28 +531,16 @@ export class Factory {
       return false;
     const count = u.queue.length + Number(!!u.active);
     if (count >= d.capacity) return false;
+    if (
+      this.transferZones
+        .forLoad(d, part)
+        .some((zone) => planarDistance(entry, zone.point) < zone.pitch - 1e-8)
+    )
+      return false;
     if (d.kind !== 'conveyor') return count === 0;
     if (part.tray && this.narrowBelts.has(d.id)) return false;
     const tail = u.queue.at(-1) ?? u.active;
-    return !tail || this.followLimit(d, tail.belt ?? 0) >= 0;
-  }
-  private followLimit(d: Device, head: number) {
-    const gap = 2 * partRadius + 0.12;
-    const distances = this.layout.beltDistances[d.id];
-    const limit = head - gap / distances.at(-1)!;
-    if (limit < 0 || d.section !== '转弯') return limit;
-    const at = (f: number) => conveyorPoint(d, f, this.layout.workStops[d.id], distances);
-    const front = at(head);
-    // At a tight corner the straight-line clearance is shorter than the distance along the rollers.
-    if (distance(at(0), front) < gap) return -1;
-    let lo = 0;
-    let hi = limit;
-    for (let i = 0; i < 18; i++) {
-      const mid = (lo + hi) / 2;
-      if (distance(at(mid), front) >= gap) lo = mid;
-      else hi = mid;
-    }
-    return lo;
+    return !tail || followBelt(d, this.layout, tail, tail.belt ?? 0, part, entry) >= -1e-9;
   }
   private arrive(p: Part, id: string) {
     if (!p.nextStops) return;
@@ -600,7 +597,7 @@ export class Factory {
             !src.repair &&
             !src.stopped &&
             !this.reserved(plan.from) &&
-            this.canAccept(this.byId.get(plan.to)!, src.active, 2)
+            this.canAccept(this.byId.get(plan.to)!, src.active, plan.place, 2)
           );
         });
         possible.sort(
@@ -793,15 +790,29 @@ export class Factory {
         this.hold(d, u, '输送面过窄，托盘停止前进');
         return;
       }
+      const zones = this.transferZones.forLoad(d, u.active);
       let bound = 1;
+      for (const zone of zones)
+        bound = Math.min(bound, beltLimit(d, this.layout, u.active.entry, 1, zone.point, zone.pitch));
+      const waiting = zones.length > 0 && bound < 1 - 1e-8 && (u.active.belt ?? 0) >= bound - 1e-8;
       const items = [u.active, ...u.queue];
+      let moved = false;
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        item.belt = Math.max(item.belt ?? 0, Math.min(bound, (item.belt ?? 0) + 1 / u.duration));
+        const start = item.belt ?? 0;
+        item.belt = Math.max(start, Math.min(bound, start + 1 / u.duration));
+        moved ||= item.belt > start + 1e-8;
         if (item.belt > 1 - 1e-8) item.belt = 1;
-        if (i + 1 < items.length) bound = Math.max(0, this.followLimit(d, item.belt));
+        if (i + 1 < items.length)
+          bound = Math.max(0, followBelt(d, this.layout, item, item.belt, items[i + 1]));
       }
       u.remaining = u.duration * (1 - u.active.belt!);
+      if (waiting) {
+        this.hold(d, u, zones[0].target + ' 交接区占用，辊道积放');
+        if (moved) u.busy++;
+        s.energy += (d.kw * (moved ? 0.85 : 0.12)) / 3600;
+        return;
+      }
     } else if (u.remaining > 0) {
       if ((d.kind === 'cnc' || d.kind === 'assembly') && u.remaining === u.duration) {
         const check = d.kind === 'cnc' ? cncGuardObstruction : assemblyObstruction;
@@ -811,10 +822,17 @@ export class Factory {
           return;
         }
       }
+      const f = unitProgress(u),
+        nextRemaining = Math.max(0, u.remaining - 1);
+      const requested = 1 - nextRemaining / u.duration;
+      const zones = this.transferZones.forLoad(d, u.active);
+      const after = limitDischarge(d, this.layout, u, u.active, f, requested, zones);
+      if (after <= f + 1e-9 && after < requested) {
+        this.hold(d, u, zones[0].target + ' 交接区占用，等待放行');
+        return;
+      }
       if (d.kind === 'agv') {
-        const f = 1 - u.remaining / u.duration,
-          after = f + 1 / u.duration,
-          pos = carrierPosition(route, after);
+        const pos = carrierPosition(route, after);
         const road = (v: number) => clamp01((v - loadEnd) / (unloadStart - loadEnd));
         if (!this.canDrive(d, u.position, pos, route, road(f), road(after))) {
           this.hold(d, u, '运输路线有车，等待让行');
@@ -823,7 +841,7 @@ export class Factory {
         u.position = pos;
         u.charge = Math.max(0, u.charge - 0.15 - 0.12 * s.action[2]);
       }
-      u.remaining = Math.max(0, u.remaining - 1);
+      u.remaining = after === requested ? nextRemaining : u.duration * (1 - after);
       if (d.robotTended && !u.remaining && u.active.id > 0) {
         u.active.finishMachined = true;
         this.log(d.id, 'process', '精加工完成 #' + u.active.id + '，工装等待取件');
@@ -938,7 +956,7 @@ export class Factory {
       const edge = this.layout.edges[edgeKey(d.id, o.id)];
       return (
         edge &&
-        this.canAccept(o, part) &&
+        this.canAccept(o, part, handoffPoint(d, this.layout, edge.exit)) &&
         (d.kind !== 'agv' || !u.exit || distance(u.exit, edge.exit) < 0.001)
       );
     });
@@ -949,7 +967,10 @@ export class Factory {
           .map((p) => p.to),
       );
       if (part.tray) {
-        const targets = outputs.filter((o) => o.kind !== 'robot').map((o) => o.id).concat(armTargets);
+        const targets = outputs
+          .filter((o) => o.kind !== 'robot')
+          .map((o) => o.id)
+          .concat(armTargets);
         if (targets.length && targets.every((id) => this.narrowBelts.has(id))) {
           this.hold(d, u, targets.join('、') + ' 输送面过窄，托盘留在上游');
           return;
@@ -973,8 +994,7 @@ export class Factory {
       };
       choices.sort((a, b) => cost(a) - cost(b));
       const to = choices[0];
-      const outlet = this.layout.workStops[d.id]?.outlet;
-      const exit = outlet === undefined ? this.layout.edges[edgeKey(d.id, to.id)].exit : support(d, outlet);
+      const exit = handoffPoint(d, this.layout, this.layout.edges[edgeKey(d.id, to.id)].exit);
       this.enqueue(to, part, exit);
     }
     this.finish(d, u);
@@ -983,6 +1003,7 @@ export class Factory {
     const s = this.state;
     s.action = action.map((x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0.5)) as Action;
     s.t++;
+    this.transferZones.sample(s);
     this.roadThisTick = [];
     for (const d of this.nodes) {
       const u = s.units[d.id];
