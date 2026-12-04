@@ -98,6 +98,23 @@ export function Inspector() {
           </div>
         ))}
         {u?.reason && <p className="note">{u.reason}</p>}
+        {d.spacerOperation === 'grind' && (
+          <div className="data-row">
+            <span>当前加工图号</span>
+            <code>
+              {u?.toolDrawing ?? 'GS-350'}
+              {u?.setup ? ' → ' + u.setup.drawing : ''}
+            </code>
+          </div>
+        )}
+        {p.product === 'gearbox-spacer' && (u?.active?.spacer || u?.queue[0]?.spacer) && (
+          <button
+            className="station-link"
+            onClick={() => set({ dialog: 'spacerDrawing', traceId: (u.active ?? u.queue[0]).id })}
+          >
+            查看工件 #{(u.active ?? u.queue[0]).id} 的图纸与测厚 ›
+          </button>
+        )}
         {d.kind === 'transfer' && (
           <label className="sorting-switch">
             <input
@@ -133,7 +150,36 @@ export function Inspector() {
         <Group name="工艺参数">
           {productive(d) ? (
             <>
-              {d.kind === 'cnc' && (
+              {p.product && ['source', 'cnc', 'inspection', 'conveyor'].includes(d.kind) && (
+                <label className="stack-label">
+                  隔圈工序
+                  <select
+                    aria-label="隔圈工序"
+                    value={d.spacerOperation ?? ''}
+                    onChange={(e) => {
+                      const op = e.target.value as Device['spacerOperation'];
+                      put({
+                        spacerOperation: op || undefined,
+                        setupSeconds: op === 'grind' ? (d.setupSeconds ?? 36) : undefined,
+                        frontFace: undefined,
+                        finishBore: undefined,
+                      });
+                    }}
+                  >
+                    <option value="">通用设备</option>
+                    {d.kind === 'source' && <option value="feed">环坯供料</option>}
+                    {d.kind === 'cnc' && (
+                      <>
+                        <option value="datum">基准面预磨</option>
+                        <option value="grind">端面精磨</option>
+                      </>
+                    )}
+                    {d.kind === 'conveyor' && <option value="wash">清洗与吹干</option>}
+                    {d.kind === 'inspection' && <option value="gauge">接触测厚</option>}
+                  </select>
+                </label>
+              )}
+              {d.kind === 'cnc' && !p.product && (
                 <label className="stack-label">
                   加工工序
                   <select
@@ -151,6 +197,7 @@ export function Inspector() {
               )}
               <div className="two">
                 {n('cycle', '工作周期', 1, 3600, 1, 's')}
+                {d.spacerOperation === 'grind' && n('setupSeconds', '换型用时', 1, 3600, 1, 's')}
                 {d.kind === 'transfer' ? (
                   <span className="stack-label">
                     移载台容量<strong>1 件</strong>
@@ -182,21 +229,35 @@ export function Inspector() {
               {d.kind === 'inspection' && (
                 <div className="dialog-actions">
                   <Button
-                    label="下件指定报废"
+                    label={d.spacerOperation === 'gauge' ? '模拟偏薄读数' : '下件指定报废'}
                     onClick={() => send('inspectNext', { id: d.id, outcome: 'scrap' })}
                   >
-                    下件报废
+                    {d.spacerOperation === 'gauge' ? '模拟偏薄读数' : '下件报废'}
                   </Button>
                   <Button
-                    label="下件指定返修"
-                    disabled={!p.circuits?.some((c) => c.kind === 'rework' && c.stops[0] === d.id)}
+                    label={d.spacerOperation === 'gauge' ? '模拟偏厚读数' : '下件指定返修'}
+                    disabled={
+                      d.spacerOperation !== 'gauge' &&
+                      !p.circuits?.some((c) => c.kind === 'rework' && c.stops[0] === d.id)
+                    }
                     onClick={() => send('inspectNext', { id: d.id, outcome: 'rework' })}
                   >
-                    下件返修
+                    {d.spacerOperation === 'gauge' ? '模拟偏厚读数' : '下件返修'}
                   </Button>
                 </div>
               )}
-              {u?.nextInspection && <small>下次质检：{u.nextInspection === 'scrap' ? '报废' : '返修'}</small>}
+              {u?.nextInspection && (
+                <small>
+                  下次质检　
+                  {d.spacerOperation === 'gauge'
+                    ? u.nextInspection === 'scrap'
+                      ? '偏薄读数'
+                      : '偏厚读数'
+                    : u.nextInspection === 'scrap'
+                      ? '报废'
+                      : '返修'}
+                </small>
+              )}
               <div className="data-row">
                 <span>当前队列</span>
                 <code>

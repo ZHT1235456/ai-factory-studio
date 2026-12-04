@@ -10,6 +10,9 @@ import {
 import { layoutTrajectory, loopTrajectory } from '../../../simulation-core/data';
 import { layoutContext } from '../../../simulation-core/layoutContext';
 import { compareSorting } from '../../../simulation-core/sortingTrial';
+import { compareSpacerRush } from '../../../simulation-core/spacerTrial';
+import { predictSpacer, spacerInput, supportsSpacerForecast } from '../../../simulation-core/spacerForecast';
+import spacerWeights from '../../../experiments/spacer-jepa-cpu/weights.json';
 import { cem, type Weights } from '../../../simulation-core/model';
 import baseWeights from '../../../experiments/topology-v3-cpu/weights.json';
 import loopWeights from '../../../experiments/circulation-v4-cpu/weights.json';
@@ -89,6 +92,24 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
   const decision = sim.state.dispatch?.current ?? (newWindow ? preview.state.dispatch?.current : undefined);
   const sample = frames.filter((_, i) => i % 3 === 0);
   const current = rollingObservation(cursor), previous = rollingObservation(cursor - WINDOW);
+  const spacerOutlook = supportsSpacerForecast(sim.p)
+    ? predictSpacer(spacerWeights, spacerInput(sim, decision?.action ?? sim.state.action, decision?.rates))
+    : null;
+  const outlook =
+    weights && frames.length && sim.nodes.length
+      ? dispatchForecast(
+          sim,
+          weights,
+          previous,
+          current,
+          Array(4).fill(decision?.action ?? sim.state.action),
+          context,
+          forecastLimits(sim, 4),
+          decision,
+        )
+      : null;
+  if (spacerOutlook && outlook)
+    outlook.forEach((row, i) => (row[8] = spacerOutlook.bins[i][0] + spacerOutlook.bins[i][1]));
   const lanes = Object.fromEntries(timelineStations.map((id) => [id, sample.map((f) => f.s.units[id].mode)]));
   postMessage({
     type: 'state',
@@ -106,19 +127,8 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
     observations: current,
     loopObservation: sim.loopObservation(),
     modelName: modelName(),
-    outlook:
-      weights && frames.length && sim.nodes.length
-        ? dispatchForecast(
-            sim,
-            weights,
-            previous,
-            current,
-            Array(4).fill(decision?.action ?? sim.state.action),
-            context,
-            forecastLimits(sim, 4),
-            decision,
-          )
-        : null,
+    outlook,
+    spacerOutlook,
     previous,
     lanes,
     series: sample.map((f) => [f.s.t, f.s.created - f.s.good - f.s.scrap, f.s.good, f.s.energy]),
@@ -172,6 +182,7 @@ function load(p: Project, keep = false) {
         JSON.stringify([
           p.links,
           p.circuits,
+          p.product,
           p.devices.map((d) => [
             d.id,
             d.kind,
@@ -187,6 +198,8 @@ function load(p: Project, keep = false) {
             d.palletCount,
             d.finishBore,
             d.frontFace,
+            d.spacerOperation,
+            d.setupSeconds,
             d.sorting,
             d.kind === 'transfer' ? d.cycle : 0,
           ]),
@@ -304,6 +317,21 @@ self.onmessage = (e) => {
         else sim.inspectNext(m.id, m.outcome);
         recordIntervention();
         break;
+      case 'compareSpacerRush': {
+        if (m.live) {
+          advanceClock();
+          playing = false;
+          fraction = 0;
+          publish();
+        }
+        postMessage({
+          type: 'spacerComparison',
+          revision,
+          results: compareSpacerRush(spacerWeights, m.live ? sim : undefined),
+        });
+        last = performance.now();
+        break;
+      }
       case 'compareSorting': {
         playing = false;
         fraction = 0;

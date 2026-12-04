@@ -2,7 +2,9 @@ import * as T from 'three';
 import type { Device } from '../../../simulation-core/project';
 import { guardLeafCenter } from './cncGuard';
 import { bindMecanum } from './mecanum';
-import { blankGeometry, blankSteel } from './blank';
+import { blankGeometry, blankSteel, spacerGeometry, spacerSteel } from './blank';
+import { isolationStroke } from '../../../simulation-core/sceneState';
+import { blankThickness } from '../../../simulation-core/spacers';
 import { bindSource } from './source';
 import {
   assemblyDeck,
@@ -28,6 +30,9 @@ export function bindMotion(model: T.Object3D, d: Device) {
   const drive = d.kind === 'agv' ? bindMecanum(model, d) : undefined;
   const feeder = d.kind === 'source' ? bindSource(model, d) : undefined;
   const chains = node('liftChains');
+  const probe = node('thicknessProbe'),
+    rejectHead = node('rejectPickup'),
+    isolated = node('isolatedRings');
   const leftDoor = node('guardLeaf-1'),
     rightDoor = node('guardLeaf1'),
     spindle = node('spindle'),
@@ -40,6 +45,22 @@ export function bindMotion(model: T.Object3D, d: Device) {
     drive?.(p.position);
     if (feeder && p.feed) feeder(p.feed);
     if (chains) chains.position.y = (p.chainLift ?? 0) * 0.046;
+    if (probe) {
+      const enter = smooth((p.progress - 0.3) / 0.13),
+        leave = smooth((p.progress - 0.5) / 0.13);
+      const top = 0.875 + (p.hasCarrier ? carrierSeat : 0) + (p.thickness ?? 4000) / 1e6;
+      probe.position.y =
+        1.15 - (1.15 - top) * (p.thickness ? (enter - leave) * (1 - smooth((p.eject ?? 0) / 0.15)) : 0);
+    }
+    if (rejectHead) {
+      const t = p.eject ?? 0,
+        stroke = isolationStroke(t);
+      rejectHead.position.z = stroke.z * (1 - smooth((t - 0.92) / 0.08));
+      const surface = 0.875 + carrierSeat + (p.thickness ?? 4000) / 1e6;
+      rejectHead.position.y =
+        surface + stroke.y + (1.24 - surface) * (1 - smooth(t / 0.16) + smooth((t - 0.84) / 0.08));
+    }
+    if (isolated) isolated.visible = !!p.isolated;
     if (table) {
       const cycle = cncCycle(p.progress);
       table.position.z = 0.02 + (cncLane - 0.02) * cycle.shuttle;
@@ -51,7 +72,11 @@ export function bindMotion(model: T.Object3D, d: Device) {
       const cut = p.processPayload === false ? 0 : cycle.cut;
       if (spindle) {
         const depth = d.finishBore ? 0.027 : 0.008;
-        const face = 1.065 + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0) - depth) / scales(d)[1];
+        const face =
+          1.065 +
+          ((p.thickness ? p.thickness / 1e6 : 2 * partHalfHeight - depth) +
+            (p.hasCarrier ? carrierSeat : 0)) /
+            scales(d)[1];
         const plunge = Math.max(0, 1.87 - 0.55 - face);
         spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cut) ** 2;
       }
@@ -73,6 +98,7 @@ export function workpieceLayer() {
   const group = new T.Group(),
     profiles = [blankGeometry(), blankGeometry(true), blankGeometry(false, true), blankGeometry(true, true)];
   const meshes = new Map<number, T.Mesh>();
+  const ring = spacerGeometry();
   const carrierProfile = [
     [0.015, 0],
     [0.127, 0],
@@ -109,6 +135,7 @@ export function workpieceLayer() {
       point,
       finishMachined,
       frontMachined,
+      thickness,
     } of parts.values()) {
       let m = meshes.get(id);
       if (!m) {
@@ -121,8 +148,10 @@ export function workpieceLayer() {
         meshes.set(id, m);
       }
       m.userData.owner = owner;
-      m.geometry = profiles[Number(!!frontMachined) + 2 * Number(!!finishMachined)];
-      m.material = blankSteel;
+      m.geometry =
+        thickness === undefined ? profiles[Number(!!frontMachined) + 2 * Number(!!finishMachined)] : ring;
+      m.material = thickness === undefined ? blankSteel : spacerSteel;
+      m.scale.y = thickness === undefined ? 1 : thickness / (blankThickness * 1e6);
       m.position.set(...point);
     }
     if (trays)
@@ -147,6 +176,7 @@ export function workpieceLayer() {
     dispose() {
       profiles.forEach((geo) => geo.dispose());
       trayGeo.dispose();
+      ring.dispose();
       trayMat.dispose();
       group.clear();
       meshes.clear();

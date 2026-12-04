@@ -5,6 +5,7 @@ import { productive, scheduledOrders, sortingCells, type Circuit } from '../../.
 import { orderCounts, statusName, WINDOW } from '../../../simulation-core/engine';
 import { driveLabel, stationRate } from '../../../simulation-core/stationRates';
 import { transferStroke } from '../../../simulation-core/transferTable';
+import { SpacerCompare } from './Spacers';
 
 export function DispatchStrip() {
   const s = useStudio(),
@@ -410,6 +411,7 @@ export function Circulation({ showRates = false }: { showRates?: boolean }) {
       {tab === '回路' && <CircuitEditor />}
       {tab === '对照' && (
         <>
+          {s.p.product === 'gearbox-spacer' && <SpacerCompare />}
           <p>从同一快照分别执行固定节拍、整线调度和逐台调速，最多推进 1800 个仿真秒。</p>
           <p>双线示范的 20 件验收从零开始，安排一次返修、一次报废，并在第 110–155 秒停掉 CNC-02。</p>
           <div className="dialog-actions">

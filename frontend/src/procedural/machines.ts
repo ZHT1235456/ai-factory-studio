@@ -1,5 +1,6 @@
 import { rollerDeck } from './logistics';
 import { cncGuard } from './cncGuard';
+import { spacerGeometry, spacerSteel } from './blank';
 import { assemblyDeck, assemblyLane, cncLane, scales } from '../../../simulation-core/geometry';
 import * as T from 'three';
 import {
@@ -46,12 +47,27 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   for (let i = -2; i <= 2; i++) box(table, ink, 0, 0.072, i * 0.13, 1.08, 0.009, 0.018);
   for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
   cyl(table, steel, 0, 0.15, 0, 0.34, 0.13);
-  const spindle = group(g, 'spindle', 0, 1.87, d.finishBore || d.frontFace ? 0.02 : -0.08);
+  const grinding = d.spacerOperation === 'datum' || d.spacerOperation === 'grind';
+  const spindle = group(g, 'spindle', 0, 1.87, d.finishBore || d.frontFace || grinding ? 0.02 : -0.08);
   box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
   cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
   const rotor = group(spindle, 'spindleRotor');
   cyl(rotor, ink, 0, -0.37, 0, 0.15, 0.12);
-  if (d.finishBore || d.frontFace) {
+  if (grinding) {
+    const wheel = group(rotor, 'grindingWheel', 0, -0.55, 0);
+    const [sx, sy, sz] = scales(d);
+    wheel.scale.set(1 / sx, 1 / sy, 1 / sz);
+    cyl(wheel, steel, 0, 0.088, 0, 0.087, 0.1);
+    const profile = [
+      [0.033, 0.0],
+      [0.053, 0.0],
+      [0.053, 0.036],
+      [0.033, 0.036],
+      [0.033, 0.0],
+    ].map(([r, y]) => new T.Vector2(r, y));
+    mesh(wheel, new T.LatheGeometry(profile, 56), ivory, 0, 0, 0);
+    cyl(wheel, steel, 0, 0.043, 0, 0.105, 0.015);
+  } else if (d.finishBore || d.frontFace) {
     const [sx, sy, sz] = scales(d);
     const cutter = group(rotor, 'ringCutter', 0, -0.55, 0);
     cutter.scale.set(1 / sx, 1 / sy, 1 / sz);
@@ -62,7 +78,7 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   cncGuard(g, m);
   panel(g, 1.18, 1.4, 1.13, 0.55);
   plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);
-  if (d.finishBore) plate(g, d.name, 0, 2.23, 0.861, 1.18, 0.132);
+  if (d.finishBore || grinding) plate(g, d.name, 0, 2.23, 0.861, 1.18, 0.132);
   for (let i = 0; i < 9; i++) box(g, ink, -1.2, 0.76 + i * 0.055, 1.099, 0.43, 0.02, 0.018);
   // Hinged service hatch and stamped ventilation slots on the exposed side.
   box(g, silver, 1.556, 1.34, -0.1, 0.018, 1.37, 1.69, true);
@@ -88,10 +104,30 @@ export function inspection(g: T.Group, m: Mat, d: Device) {
     for (const z of [-0.46, 0.46]) box(g, silver, x, 1.35, z, 0.068, 0.94, 0.068);
   box(g, m, 0, 1.85, 0, 1.58, 0.15, 1.22, true);
   box(g, glass, 0, 1.36, -0.47, 1.23, 0.87, 0.024);
-  box(g, ink, 0, 1.62, 0, 0.31, 0.26, 0.27, true);
-  cyl(g, teal, 0, 1.45, 0, 0.22, 0.15);
+  if (d.spacerOperation === 'gauge') {
+    box(g, ink, -0.039, 1.44, 0, 0.09, 0.65, 0.085);
+    const probe = group(g, 'thicknessProbe', -0.039, 1.15, 0);
+    cyl(probe, silver, 0, 0.12, 0, 0.012, 0.24);
+    const pickup = group(g, 'rejectPickup', 0, 1.24, 0);
+    pickup.rotation.y = Math.PI / 2;
+    cyl(pickup, steel, 0, 0.14, 0, 0.023, 0.2);
+    box(pickup, silver, 0, 0.045, 0, 0.095, 0.026, 0.019);
+    for (const x of [-0.039, 0.039]) cyl(pickup, ink, x, 0.017, 0, 0.014, 0.034);
+    box(g, steel, 0.15, 1.57, 0.23, 0.055, 0.06, 0.62);
+    box(g, steel, 0, 0.864, 0.47, 0.23, 0.012, 0.22);
+    for (const side of [-1, 1]) {
+      box(g, m, side * 0.112, 0.914, 0.47, 0.008, 0.1, 0.22);
+      box(g, m, 0, 0.914, 0.47 + side * 0.106, 0.22, 0.1, 0.008);
+    }
+    const rings = group(g, 'isolatedRings', 0, 0.873, 0.47);
+    mesh(rings, spacerGeometry(), spacerSteel, 0, 0, 0);
+    plate(g, 'NG', 0, 0.93, 0.588, 0.11, 0.052);
+  } else {
+    box(g, ink, 0, 1.62, 0, 0.31, 0.26, 0.27, true);
+    cyl(g, teal, 0, 1.45, 0, 0.22, 0.15);
+  }
   cyl(g, steel, 0, 0.83, 0, 0.65, 0.035);
-  cyl(g, teal, 0, 0.85, 0, 0.44, 0.03);
+  cyl(g, d.spacerOperation === 'gauge' ? silver : teal, 0, 0.85, 0, 0.44, 0.03);
   panel(g, 0.59, 1.15, 0.7, 0.3);
   plate(g, d.id, -0.28, 0.6, 0.639, 0.62, 0.14);
   stackLight(g, -0.64, 1.89, -0.39);

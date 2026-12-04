@@ -1,5 +1,7 @@
 import { loopFields } from '../../../simulation-core/engine';
 import type { Device, Kind } from '../../../simulation-core/project';
+import type { SpacerOutlook } from '../../../simulation-core/spacerForecast';
+import { drawingIds } from '../../../simulation-core/spacers';
 
 type Metric = [(typeof loopFields)[number], string, string, Kind?];
 const groups: [string, Metric[]][] = [
@@ -59,7 +61,15 @@ const groups: [string, Metric[]][] = [
     ],
   ],
 ];
-export function ForecastMetrics({ rows, devices }: { rows: number[][] | null; devices: Device[] }) {
+export function ForecastMetrics({
+  rows,
+  devices,
+  spacers,
+}: {
+  rows: number[][] | null;
+  devices: Device[];
+  spacers?: SpacerOutlook | null;
+}) {
   const last = rows?.at(-1);
   const format = (v: number | undefined, unit: string) =>
     v === undefined ? '—' : (unit === '%' ? 100 * v : v).toFixed(unit === 'kWh' ? 3 : 1);
@@ -78,6 +88,14 @@ export function ForecastMetrics({ rows, devices }: { rows: number[][] | null; de
         <span className="forecast-expand">全部指标</span>
       </summary>
       <div className="forecast-scroll" tabIndex={0} aria-label="全部生产预测">
+        {spacers && (
+          <div className="spacer-queue-forecast" aria-label="未来48秒入口平均排队">
+            <strong>入口平均排队 · 未来 48 秒</strong>
+            <span>
+              A 线 {spacers.queues[0].toFixed(2)} 件　 B 线 {spacers.queues[1].toFixed(2)} 件
+            </span>
+          </div>
+        )}
         <table>
           <thead>
             <tr>
@@ -87,6 +105,23 @@ export function ForecastMetrics({ rows, devices }: { rows: number[][] | null; de
               ))}
             </tr>
           </thead>
+          {spacers && (
+            <tbody>
+              <tr className="forecast-group">
+                <th colSpan={5}>分图号出库 · 各 12 秒内</th>
+              </tr>
+              {drawingIds.map((id, j) => (
+                <tr key={id}>
+                  <th scope="row">
+                    {id} <small>件</small>
+                  </th>
+                  {spacers.bins.map((bin, i) => (
+                    <td key={i}>{bin[j].toFixed(2)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          )}
           {groups
             .filter(([group]) => group !== '闭环周转' || last?.length === loopFields.length)
             .map(([group, metrics]) => (

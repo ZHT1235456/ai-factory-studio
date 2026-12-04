@@ -98,7 +98,22 @@ def verify(exe, online):
                 live.get_by_text("当前快照 · 00:00:00").wait_for()
                 assert live.locator(".live-total strong").inner_text().strip() != "— 件"
                 checks["native_main_forecast"] = True
-                expect(page.locator(".project-button")).to_contain_text("精密加工示范线")
+                expect(page.locator(".project-button")).to_contain_text("汽车变速器")
+                strip = page.get_by_role("region", name="隔圈分规格预测")
+                expect(strip).to_contain_text("3.70 mm")
+                strip.get_by_role("button").click()
+                drawing = page.get_by_role("dialog", name="隔圈图纸与测厚")
+                drawing.get_by_role("button", name="GS-370 · 3.700 mm").click()
+                expect(drawing.get_by_role("img")).to_have_attribute("aria-label", "GS-370 隔圈试制图，外径 96，内径 62，厚度 3.700 毫米")
+                drawing.get_by_role("button", name="关闭对话框").click()
+                page.get_by_role("button", name="查看工单与闭环").click()
+                circulation = page.get_by_role("dialog", name="生产闭环")
+                circulation.get_by_role("button", name="对照", exact=True).click()
+                circulation.get_by_role("button", name="运行 20＋8 件示例").click()
+                trial = circulation.get_by_role("table", name="隔圈插单排程对照")
+                expect(trial).to_contain_text("1890 / 429 s", timeout=30000)
+                circulation.get_by_role("button", name="关闭对话框").click()
+                checks["native_spacer_drawings_forecast_and_rush_replay"] = True
                 cell = page.get_by_role("button", name="聚焦移载台 TR-01")
                 cell.click()
                 expect(page.locator(".identity strong")).to_have_text("顶升链分流台")
@@ -116,8 +131,9 @@ def verify(exe, online):
                 page.locator(".side .forecast-metrics summary").click()
                 assert (
                     table.is_visible()
-                    and table.locator("tbody tr:has(td)").count() == 25
+                    and table.locator("tbody tr:has(td)").count() == 27
                 )
+                expect(page.get_by_label("未来48秒入口平均排队")).to_contain_text("B 线")
                 checks["native_forecast_details"] = True
                 page.locator(".side .forecast-metrics summary").click()
                 page.get_by_role("button", name="新手向导", exact=True).click()
@@ -198,6 +214,7 @@ def verify(exe, online):
                 recovery = user / "recovery.json"
                 saved = json.loads(recovery.read_text(encoding="utf8"))
                 assert saved["dirty"] and saved["p"]["order"] == 24
+                assert saved["p"]["orders"][0]["drawing"] == "GS-350"
                 assert [(o["id"], o["quantity"]) for o in saved["p"]["orders"]] == [("WO-20", 24)]
                 checks["native_autosave"] = True
                 page.get_by_role("button", name="关闭软件", exact=True).click()

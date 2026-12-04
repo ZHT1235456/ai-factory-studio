@@ -16,7 +16,8 @@ import {
   type FeedPose,
 } from '../../../simulation-core/sourceFeed';
 import type { Device } from '../../../simulation-core/project';
-import { blankGeometry, blankSteel } from './blank';
+import { blankGeometry, blankSteel, spacerGeometry, spacerSteel } from './blank';
+import { blankThickness, ringOD } from '../../../simulation-core/spacers';
 import {
   amber,
   box,
@@ -72,7 +73,7 @@ function poweredDeck(g: T.Group, h: FeedDimensions) {
   g.add(marks);
 }
 
-function blankInfeed(g: T.Group, h: FeedDimensions, m: Mat) {
+function blankInfeed(g: T.Group, h: FeedDimensions, m: Mat, spacer: boolean) {
   const end = h.x + 0.14,
     length = end - h.rawLeft;
   box(g, ink, (end + h.rawLeft) / 2, h.rawBed - 0.046, h.rawZ, length, 0.093, 0.246, true);
@@ -92,6 +93,10 @@ function blankInfeed(g: T.Group, h: FeedDimensions, m: Mat) {
     );
   const magazineX = h.x - 2 * blankPitch;
   const magazine = group(g, 'rawMagazine', magazineX, h.rawBed, h.rawZ);
+  const half = spacer ? blankThickness / 2 : partHalfHeight;
+  if (spacer)
+    for (const x of [-1, 1])
+      for (const z of [-1, 1]) box(magazine, silver, x * 0.037, 0.064, z * 0.037, 0.005, 0.127, 0.005);
   // Corner guides leave the downstream face open at belt level. Opposed feed rollers
   // hold the rest of the column while the belt extracts the lowest blank.
   for (const side of [-1, 1]) {
@@ -101,7 +106,13 @@ function blankInfeed(g: T.Group, h: FeedDimensions, m: Mat) {
     const wheelRadius = partHalfHeight / Math.PI;
     const z = side * (partRadius + wheelRadius);
     box(magazine, paintBlue, -0.056, 0.189, z, 0.044, 0.117, 0.046);
-    const wheel = group(magazine, side < 0 ? 'stockMeterL' : 'stockMeterR', 0, 0.184, z);
+    const wheel = group(
+      magazine,
+      side < 0 ? 'stockMeterL' : 'stockMeterR',
+      0,
+      spacer ? 0.023 : 0.184,
+      spacer ? side * (ringOD / 2 + wheelRadius) : z,
+    );
     cyl(wheel, rubber, 0, 0, 0, 2 * wheelRadius, 0.069, 'x');
     cyl(wheel, silver, 0.037, 0, 0, 0.03, 0.008, 'x');
     box(wheel, amber, 0.042, 0, 0.006, 0.004, 0.006, 0.014);
@@ -111,17 +122,18 @@ function blankInfeed(g: T.Group, h: FeedDimensions, m: Mat) {
   const shaft = group(g, 'stockDrive', h.x - 0.032, h.rawBed - 0.047, h.rawZ + 0.139);
   cyl(shaft, steel, 0, 0, 0, blankPitch / Math.PI, 0.022, 'z');
   box(shaft, ink, 0.019, 0, 0.012, 0.026, 0.009, 0.002);
-  const stock = group(g, 'blankStock', h.x, h.rawBed + partHalfHeight, h.rawZ);
-  const geometry = blankGeometry();
+  const stock = group(g, 'blankStock', h.x, h.rawBed + half, h.rawZ);
+  const geometry = spacer ? spacerGeometry() : blankGeometry(),
+    material = spacer ? spacerSteel : blankSteel;
   for (let i = 0; i < 3; i++) {
     const parent = i === 0 ? group(stock, 'stagedBlank') : stock;
-    mesh(parent, geometry, blankSteel, -i * blankPitch, 0, 0);
+    mesh(parent, geometry, material, -i * blankPitch, 0, 0);
   }
-  const column = group(magazine, 'rawColumn', 0, partHalfHeight, 0);
-  for (let i = 1; i <= 4; i++) mesh(column, geometry, blankSteel, 0, i * 2 * partHalfHeight, 0);
+  const column = group(magazine, 'rawColumn', 0, half, 0);
+  for (let i = 1; i <= (spacer ? 19 : 4); i++) mesh(column, geometry, material, 0, i * 2 * half, 0);
 }
 
-function pickSlide(g: T.Group, h: FeedDimensions) {
+function pickSlide(g: T.Group, h: FeedDimensions, spacer: boolean) {
   const top = h.beam,
     end = 0.105;
   // Two rear columns carry a cantilevered cross slide. Both ends of the load lane stay open.
@@ -143,6 +155,11 @@ function pickSlide(g: T.Group, h: FeedDimensions) {
   tool.rotation.y = Math.PI / 2; // Open across the infeed, clear of the next blank in the queue.
   box(tool, amber, 0, 0.125, 0, 0.245, 0.071, 0.078, true);
   box(tool, ink, 0, 0.089, 0, 0.246, 0.019, 0.068);
+  if (spacer)
+    for (const x of [-0.039, 0.039]) {
+      cyl(tool, silver, x, 0.048, 0, 0.014, 0.081);
+      cyl(tool, rubber, x, 0.004, 0, 0.014, 0.008);
+    }
   for (const side of [-1, 1]) {
     const jaw = group(tool, side < 0 ? 'blankJawL' : 'blankJawR');
     box(jaw, ink, side * 0.012, 0.059, 0, 0.029, 0.09, 0.058);
@@ -200,8 +217,8 @@ export function sourceFeeder(root: T.Group, d: Device, material: Mat) {
   const g = group(root, 'sourceFeeder');
   g.scale.set(1 / sx, 1 / sy, 1 / sz);
   poweredDeck(g, h);
-  blankInfeed(g, h, material);
-  pickSlide(g, h);
+  blankInfeed(g, h, material, d.spacerOperation === 'feed');
+  pickSlide(g, h, d.spacerOperation === 'feed');
   if (d.palletCount) carrierMagazine(g, h, d.palletCount);
   bindSource(g, d)(feedCycle(h, 'idle', 0, false));
 }
@@ -218,6 +235,7 @@ export function bindSource(model: T.Object3D, d: Device) {
     lead = get('stagedBlank'),
     pulley = get('stockDrive');
   const jaws = [get('blankJawL'), get('blankJawR')];
+  if (d.spacerOperation === 'feed') for (const jaw of jaws) jaw.visible = false;
   const slide = get('traySlide'),
     fork = get('trayFork'),
     ram = get('trayLiftRam'),
@@ -228,13 +246,15 @@ export function bindSource(model: T.Object3D, d: Device) {
   let previousTravel = NaN;
   return (p: FeedPose) => {
     carriage.position.z = p.headZ;
-    tool.position.y = p.headY - carriage.position.y;
+    tool.position.y =
+      p.headY - carriage.position.y + (d.spacerOperation === 'feed' ? blankThickness - partHalfHeight : 0);
     quill.position.y = -0.063;
     quill.scale.y = Math.max(0.015, quill.position.y - tool.position.y - 0.158);
     for (let i = 0; i < 2; i++)
       jaws[i].position.x = (i ? 1 : -1) * (partRadius + padWidth / 2 + jawStroke * (1 - p.grip));
     stock.position.x = h.x + blankPitch * p.index;
-    column.position.y = partHalfHeight - 2 * partHalfHeight * p.drop;
+    column.position.y =
+      (d.spacerOperation === 'feed' ? blankThickness / 2 : partHalfHeight) * (1 - 2 * p.drop);
     meters[0].rotation.x = 2 * Math.PI * p.drop;
     meters[1].rotation.x = -2 * Math.PI * p.drop;
     lead.visible = p.mode !== 'feed';

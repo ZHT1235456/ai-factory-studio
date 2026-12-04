@@ -1,14 +1,52 @@
 # AI Factory Studio
 
-AI Factory Studio 是面向 Windows x64 的工业仿真桌面软件。打开 [AI-Factory-Studio.exe](https://github.com/ZHT1235456/ai-factory-studio/releases/latest/download/AI-Factory-Studio.exe) 即可进入精密加工示范线。该文件内置 23 类程序化设备、物料流仿真核心、Rapier WASM 以及普通产线与闭环产线的两套 JEPA 权重。离线编辑、项目读写、仿真和模型推演使用本机资源。Windows 需要支持 WebGL 2 的图形环境及系统 WebView2 运行时。[Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工厂生产汽车变速器输入轴调整隔圈。用户可以下达工单、改建产线、跟踪每件产品，并从同一生产现场试算不同排程。桌面程序内置 23 类设备、Rapier 物理引擎和三套 JEPA 权重，支持离线运行。运行环境需要 WebGL 2 和系统 WebView2。[下载 Windows 桌面版](https://github.com/ZHT1235456/ai-factory-studio/releases/latest/download/AI-Factory-Studio.exe) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 [阅读中文开发日志（PDF）](docs/development-log.pdf) · [LaTeX 源文件](docs/development-log.tex)
 
-![双线加工工作台与右侧的 JEPA 预测](docs/verification/v0.10.0/workspace.png)
+![汽车变速器隔圈工作台，右侧按两种厚度显示未来 48 秒的预计出库量](docs/verification/v0.11.0/workspace.png)
 
-## 运行闭环示范线
+## 第一张隔圈工单
 
-打开软件，点「运行」，在工单中确认件数和交期，再点「下达并开工」。默认工单生产 20 件环形零件，使用 6 只周转托盘。右侧「JEPA 世界模型」显示未来 48 秒的预计出库量和最近一个控制窗的预测与实绩。
+点「开工填单」，确认首单的 20 件 GS-350 和交期，选「下达并开工」。6 只托盘循环使用。供给站把环形毛坯放到托盘上，基准面预磨后，顶升移载台将其分送到 A、B 两条端面精磨线。换图号时，磨床占用 36 个仿真秒调整规格。两线汇流后，工件依次清洗、吹干、接触测厚。测得过厚的件经返磨回路复检，过薄或用尽返磨次数的件移入隔离区。只有验收合格才计入工单交付。[示例工程](examples/gearbox-spacers.aifactory)
+
+GS-350 和 GS-370 的名义厚度分别为 3.50 和 3.70 mm。Eaton 维修手册列出了按厚度选配输入轴隔圈的方法和规格。示范工厂自行设定外径 96 mm、内径 62 mm、厚度公差 ±0.012 mm 和量具误差范围 ±0.002 mm。点右侧「零件图与测厚记录」可切换图纸，点任一读数能查到同一工件的编号、工单和复检记录。[Eaton FSO-6109A 维修手册，输入轴装配规格表](https://www.eprogear.com/wp-content/uploads/54_eaton-FSO-6109A-transmission-service-manual.pdf#page=127)
+
+![GS-350 试制图与同一批次的逐件测厚记录](docs/verification/v0.11.0/spacer-drawing.png)
+
+### 一张 8 件急单如何影响两条线
+
+点右侧工单进度，进入「对照 → 运行 20＋8 件示例」。原单已交 10 件时，追加 8 件 GS-370，距急单交期还有 900 个仿真秒。两次复演共用这个时刻的全部状态、随机数和速度设定。下表为默认种子 609 的结果，交付时刻从开工算起。
+
+| 排程 | 原单交完 | 急单交完 | 急单逾期 |
+| --- | ---: | ---: | ---: |
+| B 线先换型，A 线继续原单 | 1623 s | 1405 s | 0 s |
+| 原单交完再换型 | 1106 s | 1890 s | 429 s |
+
+急单先做可提前 485 秒交付，原单则推迟 517 秒。五个种子中，B 线先换型使急单提前 367 至 587 秒，三次赶在交期前。要用自己的进度试算，在一张 GS-350 工单生产期间选「比较当前工单插单」，再点「采用」将对应的投料条件和分线写回工单。也可以在「生产工单」手动添加急单或指定前置工单。[五组逐次结果](docs/verification/v0.11.0/spacer-rush.json)
+
+![从同一快照比较两种排程，包含分图号出库、排队与两张工单的交期](docs/verification/v0.11.0/spacer-rush.png)
+
+### 分规格预测的实测误差
+
+右侧 JEPA 按图号预测未来 48 秒合格出库件数。展开「生产预测明细」可查看每 12 秒的分图号预测，以及 A、B 线入口在未来 48 秒内的平均等待件数。隔圈模型用 240 条混产仿真轨迹在 CPU 上训练和评估，按整条轨迹划分为 192 条训练、24 条验证、24 条测试。下表为留出的 2,570 个窗口的平均绝对误差，单位为件。比如 GS-350 的 0.14 表示每次预测 48 秒总出库量，预测与实际之差的绝对值平均为 0.14 件。全线自动调速继续使用闭环 JEPA 选择投料、加工与物流速度。[训练与测试记录](experiments/spacer-jepa-cpu/metrics.json)
+
+| 方法 | GS-350 出库 | GS-370 出库 | A 线入口等待 | B 线入口等待 |
+| --- | ---: | ---: | ---: | ---: |
+| 隔圈 JEPA | 0.140 | 0.108 | 0.143 | 0.120 |
+| 沿用上一窗口的出库量与当前排队数 | 0.335 | 0.267 | 0.254 | 0.202 |
+
+安装项目依赖和 PyTorch 后，在项目根目录可重新生成样本、训练权重，也可单独复演随软件发布的模型。
+
+```sh
+node --import tsx scripts/generate-spacers.ts .cache/spacer-training.jsonl 240
+python world_model/train_spacers.py .cache/spacer-training.jsonl experiments/repeat-spacers
+node --import tsx scripts/evaluate-spacers.ts
+```
+
+## 通用双线加工示例
+
+点左上角项目名，选「通用双线加工示例」，即可运行原有的 20 件环形零件工单。该示例使用 6 只周转托盘，右侧显示整线的出库预测和最近一个控制窗的预测与实绩。[工作台截图](docs/verification/v0.10.0/workspace.png)
 
 毛坯在 IN-01 装入托盘，经 CV-01 进入 CNC-01 锪平端面。TR-01 的动力辊将托盘送到台面中央，两条链条顶起托盘，横移至 A 或 B 线入口，再落回辊面。两条线各有一台内孔精镗机，工件以同一面朝上、随原盘进出机床。TR-02 独立接走先完工的托盘，汇入质检线。合格件由 AGV 送往立库和出口，空盘回到 IN-01。需返修的工件按回路返回 A 线精镗，再次送检。
 

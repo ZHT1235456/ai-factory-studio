@@ -1,4 +1,5 @@
 import { upgradeTransferProject } from './upgradeTransferProject';
+import { isDrawing, type Drawing, type SpacerOperation } from './spacers';
 export const specs = {
   source: ['原料供给站', 'IN', '物流', 2.2, 1.7, 1.6, 7, 0.5],
   cnc: ['数控加工中心', 'CNC', '加工', 3.2, 2.25, 2.6, 13, 14],
@@ -55,6 +56,8 @@ export interface Device {
   finishBore?: boolean;
   frontFace?: boolean;
   sorting?: boolean;
+  spacerOperation?: SpacerOperation;
+  setupSeconds?: number;
 }
 export type Circuit =
   | { kind: 'pallet'; stops: string[] }
@@ -66,6 +69,8 @@ export interface WorkOrder {
   due: number;
   priority: number;
   sortDestinations?: Record<string, string>;
+  drawing?: Drawing;
+  afterOrder?: string;
 }
 export interface Project {
   version: 1;
@@ -77,6 +82,7 @@ export interface Project {
   links: [string, string][];
   circuits?: Circuit[];
   autoDispatch?: boolean;
+  product?: 'gearbox-spacer';
 }
 export type OrderPlan = Pick<Project, 'order' | 'orders'>;
 export function sortingCells(p: Project) {
@@ -314,6 +320,34 @@ export function sortingDemo(): Project {
   rework.stops.splice(at, 1, 'TR-01', 'A-IN', 'CNC-02', 'A-OUT', 'TR-02');
   return p;
 }
+export function spacerDemo(): Project {
+  const p = sortingDemo();
+  p.name = '汽车变速器 · 输入轴调整隔圈';
+  p.product = 'gearbox-spacer';
+  p.orders![0].drawing = 'GS-350';
+  const configure = (id: string, settings: Partial<Device>) =>
+    Object.assign(p.devices.find((d) => d.id === id)!, settings);
+  configure('IN-01', { name: '隔圈毛坯供给站', spacerOperation: 'feed' });
+  configure('CNC-01', { name: '基准面定位与预磨', frontFace: false, spacerOperation: 'datum' });
+  for (const [i, line] of ['A', 'B'].entries())
+    configure('CNC-0' + (i + 2), {
+      name: line + ' 线 · 端面精磨',
+      finishBore: false,
+      spacerOperation: 'grind',
+      setupSeconds: 36,
+      quality: 0.94,
+    });
+  configure('CV-02', { name: '清洗与吹干隧道', spacerOperation: 'wash', cycle: 8 });
+  configure('QC-01', { name: '接触测厚与隔离站', spacerOperation: 'gauge', cycle: 7 });
+  configure('AS-01', { name: '按批次入库' });
+  return p;
+}
+export function validateDrawings(p: Pick<Project, 'product'>, orders: WorkOrder[]) {
+  for (const o of orders) {
+    if (p.product === 'gearbox-spacer' ? !isDrawing(o.drawing) : o.drawing !== undefined)
+      throw Error(o.id + ' 的零件图号与产线不符');
+  }
+}
 export function crossLineDemo(): Project {
   const station = Object.assign(device('transfer', 'TR-01', 0, 0, '移载单元'), { name: '双进双出移载台' });
   const p: Project = {
@@ -382,6 +416,16 @@ export function orderTotal(orders: WorkOrder[]) {
       throw Error(o.id + ' 的投料时间和交期须在 0 至 1 亿秒内，交期应等于或晚于投料时间');
     total += o.quantity;
   }
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  for (const o of orders) {
+    const seen = new Set([o.id]);
+    let parent = o.afterOrder;
+    while (parent !== undefined) {
+      if (!byId.has(parent) || seen.has(parent)) throw Error(o.id + ' 的前置工单不存在或循环依赖');
+      seen.add(parent);
+      parent = byId.get(parent)!.afterOrder;
+    }
+  }
   if (total > 1000000) throw Error('所有工单合计最多 100 万件');
   return total;
 }
@@ -402,11 +446,14 @@ export function parseProject(text: string): Project {
   )
     throw Error('无效的项目、随机种子或订单');
   if (upgradeTransferProject(p)) return parseProject(JSON.stringify(p));
+  if (p.product !== undefined && p.product !== 'gearbox-spacer') throw Error('未知的产品系列');
+  if (p.product && !p.orders?.length) throw Error('隔圈产线需要带图号的工单');
   const ids = new Set<string>();
   if (p.autoDispatch !== undefined && typeof p.autoDispatch !== 'boolean') throw Error('自动调度设置无效');
   if (p.orders !== undefined) {
     if (!Array.isArray(p.orders)) throw Error('工单列表无效');
     if (p.orders.length && orderTotal(p.orders) !== p.order) throw Error('各工单数量之和需要与订单总数一致');
+    validateDrawings(p, p.orders);
   }
   for (const item of p.devices) {
     if (
@@ -453,6 +500,26 @@ export function parseProject(text: string): Project {
       d.route.some((q) => !Array.isArray(q) || q.length !== 2 || q.some((n) => !bounded(n, -500, 500)))
     )
       throw Error('轨迹或缓冲区无效');
+    const equipment: Record<SpacerOperation, Kind> = {
+      feed: 'source',
+      datum: 'cnc',
+      grind: 'cnc',
+      wash: 'conveyor',
+      gauge: 'inspection',
+    };
+    if (
+      d.spacerOperation !== undefined &&
+      (!p.product || !Object.hasOwn(equipment, d.spacerOperation) || equipment[d.spacerOperation] !== d.kind)
+    )
+      throw Error(d.id + ' 的隔圈工序与设备不符');
+    if (d.spacerOperation === 'wash' && d.section !== '直线') throw Error(d.id + ' 清洗隧道需要直线辊道');
+    if (
+      d.setupSeconds !== undefined &&
+      (d.spacerOperation !== 'grind' ||
+        !Number.isInteger(d.setupSeconds) ||
+        !bounded(d.setupSeconds, 1, 3600))
+    )
+      throw Error(d.id + ' 的换型时间无效');
     if (d.kind === 'transfer') d.capacity = 1;
     Object.assign(item, d);
     for (const key of ['joints', 'travel', 'robotTended', 'backFace']) Reflect.deleteProperty(item, key);

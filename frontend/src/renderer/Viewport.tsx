@@ -750,7 +750,14 @@ function Scene() {
       {grid && <gridHelper args={[140, 140, '#4b585f', '#404d54']} position={[0, -0.456, 0]} />}
       <primitive object={platform} />
       <primitive object={markers} />
-      <primitive object={work.group} />
+      <primitive
+        object={work.group}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (p.product !== 'gearbox-spacer' || e.delta > 4 || !e.object.userData.part) return;
+          e.stopPropagation();
+          set({ traceId: e.object.userData.part, dialog: 'spacerDrawing' });
+        }}
+      />
       <primitive object={forecast} />
       {p.devices.map((d) => (
         <Asset d={d} key={d.id} />

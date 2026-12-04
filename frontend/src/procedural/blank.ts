@@ -1,5 +1,28 @@
 import * as T from 'three';
 import { partHalfHeight as h, partRadius as r } from '../../../simulation-core/geometry';
+import { blankThickness, ringBore, ringOD } from '../../../simulation-core/spacers';
+
+export const spacerSteel = new T.MeshStandardMaterial({ color: '#c7cdd0', metalness: 0.67, roughness: 0.34 });
+export function spacerGeometry() {
+  const outer = ringOD / 2,
+    inner = ringBore / 2,
+    h = blankThickness / 2,
+    edge = 0.00025;
+  return new T.LatheGeometry(
+    [
+      [inner + edge, -h],
+      [outer - edge, -h],
+      [outer, -h + edge],
+      [outer, h - edge],
+      [outer - edge, h],
+      [inner + edge, h],
+      [inner, h - edge],
+      [inner, -h + edge],
+      [inner + edge, -h],
+    ].map(([r, y]) => new T.Vector2(r, y)),
+    64,
+  );
+}
 
 export const blankSteel = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.68 });
 export function blankGeometry(front = false, bored = false) {

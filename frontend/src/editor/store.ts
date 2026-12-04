@@ -3,7 +3,7 @@ import { snapInput } from '../../../simulation-core/ports';
 import { create } from 'zustand';
 import {
   copy,
-  sortingDemo,
+  spacerDemo,
   sortingCells,
   device,
   parseProject,
@@ -18,6 +18,8 @@ import {
 import type { Snapshot, Factory, Action } from '../../../simulation-core/engine';
 import type { compareDispatch } from '../../../simulation-core/dispatch';
 import type { compareSorting } from '../../../simulation-core/sortingTrial';
+import type { compareSpacerRush } from '../../../simulation-core/spacerTrial';
+import type { SpacerOutlook } from '../../../simulation-core/spacerForecast';
 export type CameraMode = '正交' | '透视' | '俯视' | '第一人称';
 type OrderIntent = 'run' | 'step' | 'edit';
 export interface Branch {
@@ -81,6 +83,9 @@ export interface State {
   loopObservation: number[];
   comparison: ReturnType<typeof compareDispatch> | null;
   sortingComparison: ReturnType<typeof compareSorting> | null;
+  spacerComparison: ReturnType<typeof compareSpacerRush> | null;
+  spacerOutlook: SpacerOutlook | null;
+  traceId: number | null;
   comparing: boolean;
 }
 export const worker = new Worker(new URL('../simulation/worker.ts', import.meta.url), { type: 'module' });
@@ -110,6 +115,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   if (['load', 'reset', 'seek', 'step', 'play', 'reviseOrders', 'fault', 'repair', 'auto', 'action',
     'stopStation', 'inspectNext', 'weights'].includes(type)) {
     forecastEpoch++;
+    if (get().spacerComparison?.live) set({ spacerComparison: null });
     if (get().branches.length) set({ branches: [] });
   }
   if (type === 'auto' || type === 'action') {
@@ -136,6 +142,9 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       previous: [],
       comparison: null,
       sortingComparison: null,
+      spacerComparison: null,
+      spacerOutlook: null,
+      traceId: null,
       comparing: false,
       playing: false,
       orderConfirmed: false,
@@ -146,7 +155,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   }
   worker.postMessage({ type, revision, forecastEpoch, ...props });
 }
-const initial = sortingDemo();
+const initial = spacerDemo();
 export const useStudio = create<State>(() => ({
   p: initial,
   selected: ['CNC-01'],
@@ -197,6 +206,9 @@ export const useStudio = create<State>(() => ({
   modelName: 'circulation-v4-cpu',
   comparison: null,
   sortingComparison: null,
+  spacerComparison: null,
+  spacerOutlook: null,
+  traceId: null,
   comparing: false,
   loopObservation: [],
 }));
@@ -376,7 +388,7 @@ function syncOrderPlan(plan: OrderPlan & Pick<Project, 'autoDispatch'>, request?
       patch.past = [...s.past.slice(-49), s.p];
       patch.next = [];
     }
-    if (s.dialog === 'orders') patch.dialog = '';
+    if (s.dialog === 'orders' || s.dialog === 'circulation') patch.dialog = '';
   }
   return { ...patch, orderPending: false, orderError: '' };
 }
@@ -402,12 +414,14 @@ worker.onmessage = (e) => {
       loopObservation: m.loopObservation,
       modelName: m.modelName,
       outlook: m.outlook,
+      spacerOutlook: m.spacerOutlook,
       previous: m.previous,
       ...(get().branches.length && get().forecastTime !== m.state.t ? { branches: [] } : {}),
       ...(m.orderUpdate ? syncOrderPlan(m.orderUpdate.plan, m.orderUpdate.request) : {}),
     });
   if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
   if (m.type === 'sortingComparison') set({ sortingComparison: m.results, comparing: false });
+  if (m.type === 'spacerComparison') set({ spacerComparison: m.results, comparing: false });
   if (m.type === 'orderError' && pendingOrders?.id === m.request) {
     pendingOrders = undefined;
     set({ orderError: m.message, orderPending: false });

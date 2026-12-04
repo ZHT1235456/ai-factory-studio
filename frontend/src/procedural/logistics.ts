@@ -72,6 +72,18 @@ export function conveyor(g: T.Group, m: Mat, d: Device) {
   }
   box(g, amber, -0.8, 0.94, 0.5, 0.12, 0.12, 0.08);
   plate(g, d.id, -0.25, 0.69, 0.483, 0.54, 0.12);
+  if (d.spacerOperation === 'wash') {
+    for (const z of [-0.34, 0.34]) {
+      box(g, m, 0, 1.19, z, 2.35, 0.58, 0.04);
+      for (const x of [-0.78, 0, 0.78]) box(g, steel, x, 1.22, z * 1.07, 0.035, 0.56, 0.035);
+    }
+    box(g, silver, 0, 1.51, 0, 2.38, 0.07, 0.74);
+    for (const x of [-0.75, 0.7]) {
+      cyl(g, steel, x, 1.39, 0, 0.05, 0.58, 'z');
+      for (const z of [-0.14, 0, 0.14]) cyl(g, ink, x, 1.35, z, 0.034, 0.055);
+    }
+    plate(g, 'WASH  /  AIR', 0, 1.23, 0.366, 1.07, 0.14);
+  }
 }
 export function agv(g: T.Group, m: Mat, d: Device) {
   box(g, rubber, 0, 0.209, 0, 1.47, 0.24, 0.52, true);

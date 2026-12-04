@@ -1,3 +1,4 @@
+import { SpacerRecords } from './Spacers';
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -23,6 +24,7 @@ import { Orders } from './Orders';
 import { Circulation } from './Circulation';
 import {
   crossLineDemo,
+  sortingDemo,
   closedLoopDemo,
   parseProject,
   usesCirculation,
@@ -81,6 +83,7 @@ export function Dialogs() {
     project: '项目管理',
     circulation: '生产闭环',
     stationRates: '生产闭环',
+    spacerDrawing: '隔圈图纸与测厚',
     orders: '生产工单',
     guide: '新手向导',
     unsaved: '保存项目修改？',
@@ -100,7 +103,11 @@ export function Dialogs() {
       }}
     >
       <section
-        className={'dialog' + (dialog === 'orders' ? ' orders-dialog' : '')}
+        className={
+          'dialog' +
+          (dialog === 'orders' ? ' orders-dialog' : '') +
+          (['spacerDrawing', 'circulation'].includes(dialog) && p.product ? ' spacer-dialog' : '')
+        }
         role="dialog"
         aria-modal="true"
         aria-label={titles[dialog]}
@@ -128,6 +135,7 @@ export function Dialogs() {
             <Circulation showRates={dialog === 'stationRates'} />
           )}
           {dialog === 'orders' && <Orders />}
+          {dialog === 'spacerDrawing' && <SpacerRecords />}
           {dialog === 'guide' && (
             <div className="guide-intro">
               <h3>搭一条能出件的输送线</h3>
@@ -161,6 +169,9 @@ export function Dialogs() {
                 </Button>
                 <Button label="单线辊道加工示例" onClick={() => newProject(false, false, closedLoopDemo())}>
                   单线辊道加工示例
+                </Button>
+                <Button label="通用双线加工示例" onClick={() => newProject(false, false, sortingDemo())}>
+                  通用双线加工示例
                 </Button>
                 <Button label="双来料分拣示例" onClick={() => newProject(false, false, crossLineDemo())}>
                   双来料分拣示例

@@ -6,6 +6,7 @@ import {
   scheduledOrders,
   transportLinks,
   validateSortDestinations,
+  validateDrawings,
   type Circuit,
   type Device,
   type OrderPlan,
@@ -18,6 +19,16 @@ import { ProductionRoutes } from './productionRoutes';
 import { compileLayout, edgeKey, type Layout } from './layout';
 import { transferStroke } from './transferTable';
 import { upgradeTransferProject } from './upgradeTransferProject';
+import {
+  gaugeSpacer,
+  grindSpacer,
+  isDrawing,
+  mm,
+  spacerDrawings,
+  type Drawing,
+  type Reading,
+  type Spacer,
+} from './spacers';
 import {
   assemblyObstruction,
   clamp01,
@@ -52,6 +63,7 @@ export const statusName: Record<Mode, string> = {
   charging: '充电',
 };
 export interface Part {
+  spacer?: Spacer;
   id: number;
   born: number;
   entry?: XYZ;
@@ -68,6 +80,12 @@ export interface Part {
   reworkByInspection?: Record<string, number>;
 }
 export interface Unit {
+  toolDrawing?: Drawing;
+  setup?: { drawing: Drawing; left: number; total: number };
+  setupTicks?: number;
+  setups?: number;
+  rejectLeft?: number;
+  isolated?: number;
   mode: Mode;
   queue: Part[];
   active: Part | null;
@@ -102,6 +120,7 @@ export interface Event {
   message: string;
 }
 export interface Snapshot {
+  readings?: Reading[];
   t: number;
   rng: number;
   created: number;
@@ -139,6 +158,8 @@ export function validateOrderChange(plan: OrderPlan, s: Snapshot | null, orders:
   for (const o of scheduledOrders(plan)) {
     const { issued, good, wip } = orderCounts(plan, s, o.id);
     if (!issued) continue;
+    if (orders.find((next) => next.id === o.id)?.drawing !== o.drawing)
+      throw Error(o.id + ' 已投料，更换图号须另开工单');
     const target = targets.get(o.id);
     if (target === undefined) throw Error(o.id + ' 已有投料记录，请保留原工单号');
     if (target < good + wip)
@@ -212,6 +233,7 @@ export class Factory {
     const units: Record<string, Unit> = {};
     for (const d of this.nodes) {
       units[d.id] = {
+        ...(d.spacerOperation === 'grind' ? { toolDrawing: 'GS-350' as const } : {}),
         mode: 'idle',
         queue: [],
         active: null,
@@ -288,8 +310,49 @@ export class Factory {
     const prior = this.state;
     this.state = copy(s);
     try {
+      const drawings =
+        this.p.product === 'gearbox-spacer' ? new Map(this.p.orders?.map((o) => [o.id, o.drawing])) : null;
       for (const d of this.nodes) {
         const u = this.state.units[d.id];
+        if (drawings) {
+          for (const part of u.active ? [u.active, ...u.queue] : u.queue) {
+            const piece = part.spacer;
+            if (part.id < 0 && !piece) continue;
+            if (
+              part.id <= 0 ||
+              !piece ||
+              !isDrawing(piece.drawing) ||
+              !part.order ||
+              drawings.get(part.order) !== piece.drawing ||
+              !Number.isInteger(piece.thickness) ||
+              piece.thickness <= 0 ||
+              piece.thickness > 4000
+            )
+              throw Error('快照中的隔圈与工单图号或毛坯尺寸不符 ' + d.id);
+          }
+          if (
+            d.spacerOperation === 'grind' &&
+            (!isDrawing(u.toolDrawing) ||
+              (u.setup &&
+                (!isDrawing(u.setup.drawing) ||
+                  u.setup.drawing === u.toolDrawing ||
+                  u.setup.drawing !== u.queue[0]?.spacer?.drawing ||
+                  !!u.active ||
+                  !Number.isInteger(u.setup.left) ||
+                  u.setup.left < 1 ||
+                  u.setup.left > u.setup.total ||
+                  u.setup.total !== (d.setupSeconds ?? 36))))
+          )
+            throw Error('快照中的精磨换型状态无效 ' + d.id);
+          if (
+            u.rejectLeft !== undefined &&
+            (!Number.isInteger(u.rejectLeft) ||
+              u.rejectLeft < 0 ||
+              u.rejectLeft > 4 ||
+              (u.rejectLeft > 0 && (d.spacerOperation !== 'gauge' || u.active?.spacer?.result !== '隔离')))
+          )
+            throw Error('快照中的测厚隔离行程无效 ' + d.id);
+        }
         if (d.kind !== 'transfer' || !u.active) continue;
         const target = u.active.transferTo;
         const edge = target && this.layout.edges[edgeKey(d.id, target)];
@@ -394,6 +457,7 @@ export class Factory {
     const s = this.state;
     const total = validateOrderChange(this.p, s, orders);
     validateSortDestinations(this.p, orders);
+    validateDrawings(this.p, orders);
     const before = scheduledOrders(this.p);
     if (!firstIssue && this.p.orders?.length && JSON.stringify(before) === JSON.stringify(orders)) return;
     if (!this.p.orders?.length && s.created) {
@@ -491,13 +555,16 @@ export class Factory {
       })
     )
       return;
-    let order: string | undefined;
+    let order: string | undefined, drawing: Drawing | undefined;
     if (this.p.orders?.length) {
       const issued = (s.issued ??= {});
       const job = this.p.orders
         .filter(
           (o) =>
             o.release <= s.t &&
+            (!o.afterOrder ||
+              (s.delivered?.['order-' + o.afterOrder] ?? 0) >=
+                this.p.orders!.find((parent) => parent.id === o.afterOrder)!.quantity) &&
             (issued['order-' + o.id] ?? 0) - (s.rejected?.['order-' + o.id] ?? 0) < o.quantity,
         )
         .sort(
@@ -505,6 +572,7 @@ export class Factory {
         )[0];
       if (!job) return;
       order = job.id;
+      drawing = job.drawing;
       const key = 'order-' + job.id;
       issued[key] = (issued[key] ?? 0) + 1;
     }
@@ -515,6 +583,7 @@ export class Factory {
       entered: s.t,
       ...(order ? { order } : {}),
       ...(tray ? { tray } : {}),
+      ...(drawing ? { spacer: { drawing, thickness: 4000 } } : {}),
     });
     s.nextRelease[d.id] = s.t + Math.max(1, Math.round(d.cycle * (1.6 - 1.1 * s.action[0])));
     this.log(d.id, 'process', '投料 #' + s.created + (order ? ' · ' + order : ''));
@@ -690,6 +759,27 @@ export class Factory {
       }
     }
     if (!u.active && u.queue.length) {
+      const drawing = u.queue[0].spacer?.drawing;
+      if (drawing && d.spacerOperation === 'grind' && u.toolDrawing !== drawing) {
+        if (!u.setup) {
+          const total = d.setupSeconds ?? 36;
+          u.setup = { drawing, left: total, total };
+          this.log(d.id, 'process', '换型 ' + u.toolDrawing + ' → ' + drawing);
+        }
+        u.mode = 'busy';
+        u.setupTicks = (u.setupTicks ?? 0) + 1;
+        u.busy++;
+        s.energy += (d.kw * 0.25) / 3600;
+        u.reason = '换型 ' + drawing + ' · 剩余 ' + --u.setup.left + ' 秒';
+        if (!u.setup.left) {
+          u.toolDrawing = drawing;
+          u.setups = (u.setups ?? 0) + 1;
+          delete u.setup;
+          delete u.reason;
+          this.log(d.id, 'process', '换型完成 · ' + drawing);
+        }
+        return;
+      }
       if (d.kind === 'transfer') {
         const part = u.queue[0],
           to = this.chooseTransferLane(d, part);
@@ -751,6 +841,16 @@ export class Factory {
       u.mode = 'idle';
       delete u.reason;
       s.energy += (d.kw * 0.12) / 3600;
+      return;
+    }
+    if (u.rejectLeft) {
+      u.mode = 'busy';
+      u.busy++;
+      s.energy += (d.kw * 0.5) / 3600;
+      if (!--u.rejectLeft) {
+        u.isolated = (u.isolated ?? 0) + 1;
+        this.book(d, u, 'scrap');
+      }
       return;
     }
     const rate =
@@ -831,6 +931,23 @@ export class Factory {
       const cutting = u.active.id > 0 && (!u.active.reworkStation || u.active.reworkStation === d.id);
       if (cutting && d.frontFace && cncCycle(after).cut === 1) u.active.frontMachined = true;
       if (cutting && d.finishBore && cncCycle(after).cut === 1) u.active.finishMachined = true;
+      const piece = u.active.spacer;
+      if (cutting && piece && cncCycle(f).cut < 1 && cncCycle(after).cut === 1) {
+        if (d.spacerOperation === 'datum') {
+          piece.datum = true;
+          piece.thickness = Math.min(piece.thickness, 3940);
+        }
+        if (d.spacerOperation === 'grind' && piece.datum)
+          grindSpacer(piece, d.id, d.quality, this.uniform(), this.uniform());
+      }
+      if (d.spacerOperation === 'gauge' && piece && after >= 0.5 && u.inspected !== u.active.id) {
+        u.remaining = u.duration * 0.5;
+        if (!piece.ground || !piece.washed) {
+          this.hold(d, u, '测厚前需完成基准定位、精磨和清洗');
+          return;
+        }
+        this.measure(d, u, piece);
+      }
     }
     if (u.remaining > 0 || u.mode !== 'blocked') {
       u.busy++;
@@ -866,11 +983,58 @@ export class Factory {
     }
     u.active = { id: -part.tray, tray: part.tray, born: s.t, entered: s.t };
   }
+  private measure(d: Device, u: Unit, piece: Spacer) {
+    const part = u.active!,
+      route = this.reworkRoutes.get(d.id);
+    const canRegrind =
+      !!route &&
+      this.byId.get(route.station)?.spacerOperation === 'grind' &&
+      (part.reworkByInspection?.['inspection-' + d.id] ?? 0) < route.limit;
+    let result = gaugeSpacer(piece, this.uniform(), canRegrind);
+    if (u.nextInspection) {
+      // Manual inspection injection is an offset of the gauge reading.
+      const positive = u.nextInspection === 'rework';
+      piece.measured = spacerDrawings[piece.drawing].nominal + (positive ? 32 : -32);
+      result = positive && canRegrind ? '返磨' : '隔离';
+      delete u.nextInspection;
+    }
+    u.inspected = part.id;
+    piece.result = result;
+    const records = (this.state.readings ??= []);
+    records.push({
+      t: this.state.t,
+      id: part.id,
+      order: part.order!,
+      station: d.id,
+      drawing: piece.drawing,
+      measured: piece.measured!,
+      result,
+      passes: piece.ground!,
+    });
+    if (records.length > 80) records.shift();
+    this.log(
+      d.id,
+      'process',
+      '#' + part.id + ' · ' + piece.drawing + ' · ' + mm(piece.measured!) + ' mm · ' + result,
+    );
+    if (result === '隔离') u.rejectLeft = 4;
+    if (part.reworkStation) delete part.reworkStation;
+    if (result === '返磨' && route) {
+      part.nextStops = route.stops.slice(1);
+      part.reworkStation = route.station;
+      part.reworkPasses = (part.reworkPasses ?? 0) + 1;
+      const key = 'inspection-' + d.id;
+      (part.reworkByInspection ??= {})[key] = (part.reworkByInspection?.[key] ?? 0) + 1;
+      this.state.reworks = (this.state.reworks ?? 0) + 1;
+    }
+  }
   private transfer(d: Device, u: Unit) {
     if (!u.active || u.remaining > 0 || u.repair || u.stopped || this.layout.obstructed.includes(d.id))
       return;
     const s = this.state;
     let part = u.active;
+    if (u.rejectLeft) return;
+    if (d.spacerOperation === 'wash' && part.spacer) part.spacer.washed = true;
 
     if (d.kind === 'source' && part.id < 0) {
       s.trayPools![d.id].push(part.tray!);
@@ -878,7 +1042,7 @@ export class Factory {
       this.finish(d, u);
       return;
     }
-    if (d.kind === 'inspection' && part.id > 0 && u.inspected !== part.id) {
+    if (d.kind === 'inspection' && !part.spacer && part.id > 0 && u.inspected !== part.id) {
       u.inspected = part.id;
       const forced = u.nextInspection;
       delete u.nextInspection;
@@ -915,6 +1079,10 @@ export class Factory {
       }
     }
     if (d.kind === 'sink' && !part.reworkStation) {
+      if (part.spacer && part.spacer.result !== '合格') {
+        this.hold(d, u, '该隔圈尚无合格测厚记录');
+        return;
+      }
       if (part.id > 0) {
         this.book(d, u, 'good');
         if (!u.active) return;

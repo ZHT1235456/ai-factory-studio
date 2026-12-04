@@ -52,6 +52,7 @@ import { Viewport } from './renderer/Viewport';
 import { Timeline } from './visualization/Timeline';
 import { ModelPanel } from './worldmodel/Panel';
 import { ForecastMetrics } from './worldmodel/ForecastMetrics';
+import { SpacerStrip } from './editor/Spacers';
 import { Dialogs } from './editor/Dialogs';
 import { useLab, initModel } from './worldmodel/client';
 import { useStudio, get, set, send, undo, duplicate, removeSelected, notify, openOrders } from './editor/store';
@@ -263,8 +264,9 @@ export default function App() {
                 比较策略 ↗
               </button>
             </section>
+            <SpacerStrip />
             <DispatchStrip />
-            <ForecastMetrics rows={s.outlook} devices={s.p.devices} />
+            <ForecastMetrics rows={s.outlook} devices={s.p.devices} spacers={s.spacerOutlook} />
           </>
         )}
         {side(kind)}

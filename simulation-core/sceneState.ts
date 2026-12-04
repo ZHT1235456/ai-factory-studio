@@ -4,6 +4,7 @@ import type { Part, Snapshot } from './engine';
 import { transferStroke } from './transferTable';
 import { atDistance } from './route';
 import { carrierPosition } from './carrier';
+import type { Drawing } from './spacers';
 import { beltPoint, followBelt, materialPoint, unitProgress as progress } from './materialFlow';
 import { feedCycle, feedDimensions, feedLocal, feedMode, feedWorld, type FeedPose } from './sourceFeed';
 import {
@@ -20,6 +21,9 @@ import {
 } from './geometry';
 
 export interface DevicePose {
+  thickness?: number;
+  eject?: number;
+  isolated?: number;
   progress: number;
   position: Point;
   hasCarrier?: boolean;
@@ -29,6 +33,8 @@ export interface DevicePose {
   phase: string;
 }
 export interface VisiblePart {
+  drawing?: Drawing;
+  thickness?: number;
   id: number;
   owner: string;
   point: XYZ;
@@ -53,6 +59,8 @@ function partsOf(project: Project, layout: Layout, s: Snapshot) {
           id: part.id,
           owner: d.id,
           point,
+          drawing: part.spacer?.drawing,
+          thickness: part.spacer?.thickness,
           finishMachined: part.finishMachined,
           frontMachined: part.frontMachined,
         },
@@ -84,6 +92,10 @@ export function sceneState(
         ? {
             ...now.visible,
             owner: alpha < 1 ? old.visible.owner : now.visible.owner,
+            thickness:
+              old.visible.thickness !== undefined && now.visible.thickness !== undefined
+                ? mix(old.visible.thickness, now.visible.thickness, alpha)
+                : now.visible.thickness,
             finishMachined: alpha < 1 ? old.visible.finishMachined : now.visible.finishMachined,
             frontMachined: alpha < 1 ? old.visible.frontMachined : now.visible.frontMachined,
             point: between(old.visible.point, now.visible.point, alpha),
@@ -110,6 +122,14 @@ export function sceneState(
       phase: '',
     };
     stations[d.id] = pose;
+    pose.thickness = (u.active ?? u.queue[0])?.spacer?.thickness;
+    pose.hasCarrier = !!(u.active ?? u.queue[0])?.tray;
+    if (d.spacerOperation === 'gauge') {
+      const from = v.rejectLeft ? 1 - v.rejectLeft / 4 : 0;
+      const to = u.rejectLeft ? 1 - u.rejectLeft / 4 : v.rejectLeft ? 1 : 0;
+      pose.eject = mix(from, to, alpha);
+      pose.isolated = (alpha < 1 ? v : u).isolated ?? 0;
+    }
     if (d.kind === 'source') {
       const snapshot = alpha < 1 ? before : after;
       const unit = snapshot.units[d.id];
@@ -240,6 +260,26 @@ export function sceneState(
       }
     }
   }
+  for (const part of parts.values())
+    if (part.thickness !== undefined) {
+      part.point = raised(part.point, part.thickness / 2e6 - partHalfHeight);
+      const pose = stations[part.owner];
+      if (pose?.eject) {
+        const d = project.devices.find((x) => x.id === part.owner)!;
+        const stroke = isolationStroke(pose.eject);
+        const yaw = (d.yaw * Math.PI) / 180;
+        part.point[0] += (Math.sin(yaw) * stroke.z * d.depth * d.scale) / 1.35;
+        part.point[2] += (Math.cos(yaw) * stroke.z * d.depth * d.scale) / 1.35;
+        part.point[1] += (stroke.y * d.height * d.scale) / 1.9;
+      }
+    }
   return { stations, parts, trays };
+}
+export function isolationStroke(t: number) {
+  const step = (a: number, b: number) => {
+    const q = clamp01((t - a) / (b - a));
+    return q * q * (3 - 2 * q);
+  };
+  return { z: 0.47 * step(0.34, 0.68), y: 0.13 * step(0.16, 0.34) - 0.147 * step(0.68, 0.84) };
 }
 export const trayInstanceLabel = (id: number) => 0xf00000 + id;

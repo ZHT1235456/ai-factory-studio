@@ -1735,3 +1735,111 @@ h4 small {
   border: 1px solid #415759;
   padding: 4px;
 }
+.spacer-strip {
+  padding: 5px 12px 7px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 11px;
+}
+.spacer-strip > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 7px;
+  color: var(--muted);
+}
+.spacer-strip b {
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+.spacer-strip button,
+.spacer-ledger button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+}
+.spacer-strip button:hover,
+.spacer-ledger button:hover {
+  text-decoration: underline;
+}
+.dialog.spacer-dialog {
+  width: min(594px, calc(100vw - 28px));
+}
+.spacer-print {
+  margin: 8px 0 14px;
+  border: 1px solid #45535d;
+  background: #202b33;
+  color: #c9d4d9;
+}
+.spacer-print svg {
+  width: 100%;
+  height: 146px;
+  display: block;
+  font-family: 'IBM Plex Mono', monospace;
+}
+.spacer-print figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-top: 1px solid #45535d;
+  color: #aebec7;
+  font-size: 12px;
+}
+.spacer-print strong {
+  color: var(--amber);
+  font:
+    600 16px 'Barlow Condensed',
+    sans-serif;
+}
+.spacer-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.spacer-tabs button[aria-pressed='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.spacer-ledger {
+  max-height: min(30vh, 250px);
+  overflow: auto;
+}
+.spacer-records table,
+.spacer-compare table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.spacer-records th,
+.spacer-records td,
+.spacer-compare th,
+.spacer-compare td {
+  padding: 5px 4px;
+  border-bottom: 1px solid #34414a;
+}
+.spacer-records label {
+  max-width: 250px;
+}
+.spacer-reading {
+  line-height: 1.75;
+}
+.spacer-compare {
+  border-bottom: 1px solid #45535d;
+  padding-bottom: 12px;
+}
+.spacer-queue-forecast {
+  display: grid;
+  gap: 3px;
+  padding: 6px 9px;
+  font-variant-numeric: tabular-nums;
+}
+.spacer-queue-forecast strong {
+  font-weight: 600;
+  color: var(--muted);
+}

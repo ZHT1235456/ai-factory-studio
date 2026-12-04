@@ -1,3 +1,4 @@
+import { drawingIds, spacerDrawings, mm, type Drawing } from '../../../simulation-core/spacers';
 import { useEffect, useRef, useState } from 'react';
 import { Clock3, ListPlus, Trash2 } from 'lucide-react';
 import { scheduledOrders, sortingCells, type WorkOrder } from '../../../simulation-core/project';
@@ -43,7 +44,7 @@ export function Orders() {
   };
   const update = (key: number, patch: Partial<WorkOrder>) =>
     changeRows(rows.map((r) => (r.key === key ? { ...r, order: { ...r.order, ...patch } } : r)));
-  const add = () => {
+  const add = (rush = false) => {
     let n = 1;
     const taken = new Set([...scheduledOrders(s.p).map((o) => o.id), ...orders.map((o) => o.id)]);
     while (taken.has('WO-' + n)) n++;
@@ -52,7 +53,14 @@ export function Orders() {
       ...rows,
       {
         key,
-        order: { id: 'WO-' + n, quantity: 1, priority: 1, release: t, due: Math.min(100000000, t + 1800) },
+        order: {
+          id: 'WO-' + n,
+          quantity: rush ? 8 : 1,
+          priority: rush ? 9 : 1,
+          release: t,
+          due: Math.min(100000000, t + (rush ? 900 : 1800)),
+          ...(s.p.product ? { drawing: rush ? ('GS-370' as const) : ('GS-350' as const) } : {}),
+        },
       },
     ]);
     requestAnimationFrame(() =>
@@ -138,6 +146,42 @@ export function Orders() {
                   </label>
                 ))}
               </div>
+              {s.p.product === 'gearbox-spacer' && (
+                <div className="two">
+                  <label className="stack-label">
+                    零件图号
+                    <select
+                      aria-label="隔圈图号"
+                      value={o.drawing}
+                      disabled={counts.issued > 0}
+                      onChange={(e) => update(key, { drawing: e.target.value as Drawing })}
+                    >
+                      {drawingIds.map((d) => (
+                        <option key={d} value={d}>
+                          {d} · {mm(spacerDrawings[d].nominal)} mm
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="stack-label">
+                    投料条件
+                    <select
+                      aria-label="前置工单"
+                      value={o.afterOrder ?? ''}
+                      onChange={(e) => update(key, { afterOrder: e.target.value || undefined })}
+                    >
+                      <option value="">到时可投料</option>
+                      {orders
+                        .filter((p) => p.id !== o.id)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.id} 交完
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+              )}
               {cells.map(({ station, lanes }) => (
                 <label className="order-routing" key={station.id}>
                   {station.id} 分拣去向
@@ -196,10 +240,19 @@ export function Orders() {
           icon={ListPlus}
           label="添加工单"
           disabled={rows.length >= 128 || s.orderPending}
-          onClick={add}
+          onClick={() => add()}
         >
           添加工单
         </Button>
+        {s.p.product === 'gearbox-spacer' && (
+          <Button
+            label="添加 3.70 mm 急单"
+            disabled={rows.length >= 128 || s.orderPending}
+            onClick={() => add(true)}
+          >
+            添加 3.70 mm 急单
+          </Button>
+        )}
       </div>
       {s.orderError && (
         <div className="order-error" role="alert">
