@@ -56,6 +56,7 @@ export interface Device {
   robotTended?: boolean;
   backFace?: boolean;
   frontFace?: boolean;
+  sorting?: boolean;
 }
 export type Circuit =
   | { kind: 'pallet'; stops: string[] }
@@ -66,6 +67,7 @@ export interface WorkOrder {
   release: number;
   due: number;
   priority: number;
+  sortDestinations?: Record<string, string>;
 }
 export interface Project {
   version: 1;
@@ -79,6 +81,22 @@ export interface Project {
   autoDispatch?: boolean;
 }
 export type OrderPlan = Pick<Project, 'order' | 'orders'>;
+// On a machining cell the outfeed is shared by completed work. Only the incoming blanks are sorted.
+export function sortingCells(p: Project) {
+  return p.devices.filter(d => d.kind === 'robot' && d.sorting).map(robot => {
+    const direct = new Set(p.links.filter(([from]) => from === robot.id).map(([,to]) => to));
+    const outputs = p.devices.filter(d => direct.has(d.id) && productive(d) && d.kind !== 'robot');
+    const machines = outputs.filter(d => d.robotTended);
+    return {robot, lanes: machines.length ? machines : outputs};
+  });
+}
+export function validateSortDestinations(p: Project, orders: WorkOrder[]) {
+  const cells = sortingCells(p);
+  for (const o of orders) for (const [robot, lane] of Object.entries(o.sortDestinations ?? {})) {
+    if (!cells.some(c => c.robot.id === robot && c.lanes.some(d => d.id === lane)))
+      throw Error(o.id + ' 的分拣去向未连接：' + robot + ' → ' + lane);
+  }
+}
 export function scheduledOrders(p: OrderPlan): WorkOrder[] {
   return p.orders?.length
     ? p.orders
@@ -273,6 +291,81 @@ export function machineTendingDemo(): Project {
   repair.stops.splice(repair.stops.indexOf(machine.id) + 1, 0, arm.id);
   return p;
 }
+export function sortingDemo(): Project {
+  const p = machineTendingDemo(),
+    get = (id: string) => p.devices.find((d) => d.id === id)!;
+  p.name = '精密加工示范线 · 双线分拣';
+  p.orders![0].due = 2100;
+  const first = get('CNC-02'),
+    arm = get('RB-01');
+  Object.assign(first, { name: 'A 线 · 背面内孔倒角', group: 'A 线 · 精加工', cycle: 72 });
+  const second = {
+    ...copy(first),
+    id: 'CNC-03',
+    name: 'B 线 · 背面内孔倒角',
+    group: 'B 线 · 精加工',
+    color: '#9aafb9',
+    x: -1.66,
+    z: 3.3,
+    yaw: 180,
+  };
+  p.devices.push(second);
+  Object.assign(arm, { name: '共享分拣机器人', sorting: true });
+  p.links.push([arm.id, second.id], [second.id, arm.id]);
+  Object.assign(get('SF-02'), { x: -3.65, z: 1.72, yaw: 90 });
+  for (const id of ['OUT-01', 'AS-01', 'AGV-RT']) get(id).z += 4;
+  get('AGV-01').route.at(-1)![1] += 4;
+  get('AGV-RT').route.at(-1)![1] -= 4;
+  return p;
+}
+export function crossLineDemo(): Project {
+  const arm = device('robot', 'RB-01', 0, 0, '共享分拣单元');
+  Object.assign(arm, {
+    sorting: true,
+    scale: 1.75,
+    yaw: 45,
+    joints: [0, -20, -64, 0, -80, 0],
+    name: '双来料分拣机器人',
+  });
+  const p: Project = {
+    version: 1,
+    name: '双来料分拣示范线',
+    seed: 609,
+    order: 12,
+    autoDispatch: true,
+    devices: [arm],
+    links: [],
+    orders: [],
+  };
+  for (const [index, line] of ['A', 'B'].entries()) {
+    const id = '0' + (index + 1),
+      lane = line + ' 线',
+      vertical = index === 1;
+    const add = (kind: Kind, prefix: string, axis: number) => {
+      const d = device(kind, prefix + id, vertical ? 0 : axis, vertical ? -axis : 0, lane);
+      d.yaw = vertical ? 90 : 0;
+      d.name = lane + ' · ' + d.name;
+      if (kind === 'conveyor') d.width = 3;
+      p.devices.push(d);
+      return d;
+    };
+    const input = add('source', 'IN-', -5.6),
+      feed = add('conveyor', 'FEED-', -3),
+      out = add('conveyor', 'LANE-', 3);
+    const qc = add('inspection', 'QC-', 5.325),
+      sink = add('sink', 'OUT-', 7.2);
+    p.links.push([input.id, feed.id], [feed.id, arm.id], [arm.id, out.id], [out.id, qc.id], [qc.id, sink.id]);
+    p.orders!.push({
+      id: 'WO-' + line,
+      quantity: 6,
+      release: index * 12,
+      due: 500,
+      priority: index + 1,
+      sortDestinations: { [arm.id]: out.id },
+    });
+  }
+  return p;
+}
 const bounded = (n: unknown, lo: number, hi: number) =>
   typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
 export function orderTotal(orders: WorkOrder[]) {
@@ -284,6 +377,16 @@ export function orderTotal(orders: WorkOrder[]) {
       throw Error('工单号可用 1 至 50 个汉字、字母、数字、下划线或短横线');
     if (ids.has(o.id)) throw Error('工单号重复：' + o.id);
     ids.add(o.id);
+    if (
+      o.sortDestinations !== undefined &&
+      (!o.sortDestinations ||
+        typeof o.sortDestinations !== 'object' ||
+        Array.isArray(o.sortDestinations) ||
+        Object.entries(o.sortDestinations).some(
+          ([k, v]) => !/^[\w-]{1,70}$/.test(k) || typeof v !== 'string' || !/^[\w-]{1,70}$/.test(v),
+        ))
+    )
+      throw Error(o.id + ' 的分拣设置无效');
     if (!Number.isInteger(o.quantity) || !bounded(o.quantity, 1, 1000000))
       throw Error(o.id + ' 的目标数量须为 1 至 100 万之间的整数');
     if (!bounded(o.priority, 0, 10)) throw Error(o.id + ' 的优先级应在 0 至 10 之间');
@@ -366,6 +469,8 @@ export function parseProject(text: string): Project {
     )
       throw Error('轨迹或缓冲区无效');
     Object.assign(item, d);
+    if (d.sorting !== undefined && (d.kind !== 'robot' || typeof d.sorting !== 'boolean'))
+      throw Error('分拣模式仅适用于机械臂');
     if (
       d.frontFace !== undefined &&
       (typeof d.frontFace !== 'boolean' || d.kind !== 'cnc' || (d.frontFace && d.robotTended))
@@ -396,6 +501,7 @@ export function parseProject(text: string): Project {
       throw Error('工艺连接无效');
     edges.add(JSON.stringify(pair));
   }
+  validateSortDestinations(p, p.orders ?? []);
   if (p.circuits !== undefined) {
     if (!Array.isArray(p.circuits) || p.circuits.length > 128) throw Error('回路配置无效');
     const unique = new Set<string>();

@@ -1,6 +1,6 @@
 """Exercise the production front end over a temporary loopback static origin."""
 
-import json, os, threading
+import json, os, re, threading
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from functools import partial
@@ -304,10 +304,20 @@ def smoke():
         assert results.get_by_role("columnheader", name="逐台调速").is_visible()
         assert results.get_by_text("辊道积压时间", exact=True).is_visible()
         page.screenshot(path=str(out / "dispatch-comparison.png"))
+        dialog.get_by_role("button", name="比较单线与双线分拣").click()
+        trial = dialog.get_by_role("table", name="单线与双线分拣对照")
+        trial.get_by_role("rowheader", name="双线自动").wait_for(timeout=90000)
+        expect(trial.get_by_role("row", name="双线自动", exact=False)).to_contain_text("10 / 10")
+        page.screenshot(path=str(out / "sorting-comparison.png"))
+        checks.append("same-order trial compares both dedicated lines and the shared sorter")
         dialog.get_by_role("button", name="关闭对话框").click()
         checks.append("automatic dispatch switch, physical routes, same-snapshot 20-good acceptance")
         assert not page.locator(".webgl-error").count()
         page.get_by_role("button", name="单步运行", exact=True).click()
+        routing = page.get_by_role("combobox", name="RB-01 分拣去向")
+        expect(routing).to_have_value("")
+        routing.select_option("CNC-02")
+        routing.select_option("")
         page.get_by_role("button", name="下达并单步", exact=True).click()
         page.get_by_text("00:00:01", exact=True).first.wait_for()
         checks.append("single step")
@@ -317,6 +327,14 @@ def smoke():
             "button => { for (let i = 0; i < 72; i++) button.click(); }"
         )
         expect(page.locator(".terminal-head > code")).to_have_text("00:01:13", timeout=90000 if angle == "swiftshader" else 30000)
+        page.get_by_role("button", name="聚焦机器人 RB-01").click()
+        page.locator(".sort-lanes summary").click()
+        lane_table = page.get_by_role("table", name="分拣支线实况")
+        expect(lane_table.get_by_role("row", name="CNC-03", exact=False)).to_contain_text("1 件")
+        for station in ["RB-01", "CNC-02", "CNC-03"]:
+            expect(page.locator(".tracks").get_by_text(station, exact=True)).to_be_visible()
+        page.locator(".sort-lanes summary").click()
+        checks.append("work-order routing selector, shared cell camera and completed per-lane counts")
         page.get_by_role("button", name="查看设备调速").click()
         rates = dialog.get_by_role("table", name="逐台设备调速")
         expect(rates.get_by_role("rowheader", name="CV-01")).to_be_visible()
@@ -325,10 +343,21 @@ def smoke():
         expect(rates.get_by_role("row", name="IN-01 新料放行", exact=False)).to_contain_text("暂缓新料")
         expect(rates.get_by_role("row", name="CV-01 辊道速度", exact=False)).to_contain_text("65%")
         expect(rates.get_by_role("row", name="CV-02 辊道速度", exact=False)).to_contain_text("125%")
-        expect(rates.get_by_role("row", name="CNC-01 加工进给", exact=False)).to_contain_text("110%")
-        expect(rates.get_by_role("row", name="CNC-02 加工进给", exact=False)).to_contain_text("110%")
+        expect(rates.get_by_role("row", name="CNC-01 加工进给", exact=False)).to_contain_text("125%")
+        expect(rates.get_by_role("row", name="CNC-03 加工进给", exact=False)).to_contain_text("125%")
         page.screenshot(path=str(out / "station-rates.png"))
         dialog.get_by_role("button", name="关闭对话框").click()
+        page.get_by_role("button", name="单步运行", exact=True).evaluate(
+            "button => { for (let i = 0; i < 47; i++) button.click(); }"
+        )
+        expect(page.locator(".terminal-head > code")).to_have_text("00:02:00", timeout=90000)
+        page.locator(".sort-lanes summary").click()
+        for station in ["CNC-02", "CNC-03"]:
+            row = lane_table.get_by_role("row", name=station, exact=False)
+            expect(row).to_contain_text("1 件")
+            expect(row).to_contain_text("运行 #")
+        page.screenshot(path=str(out / "shared-sorter.png"))
+        page.locator(".sort-lanes summary").click()
         switch.click()
         page.get_by_role("button", name="查看工单与闭环").click()
         dialog.get_by_role("button", name="设备调速", exact=True).click()
@@ -340,7 +369,7 @@ def smoke():
         page.get_by_role("button", name="运行仿真", exact=True).click()
         live.get_by_text("实时推演", exact=False).wait_for()
         page.wait_for_function(
-            "!document.querySelector('.live-model-title small').textContent.includes('00:01:06')"
+            "!document.querySelector('.live-model-title small').textContent.includes('00:02:00')"
         )
         top = live.bounding_box()
         details = page.locator('.side .forecast-metrics').bounding_box()
@@ -353,13 +382,14 @@ def smoke():
         page.get_by_role("button", name="注入故障", exact=True).click()
         page.get_by_role("button", name="立即维修", exact=True).click()
         checks.append("fault and repair")
-        page.get_by_role("spinbutton", name="工作周期", exact=True).fill("17")
-        page.get_by_role("spinbutton", name="工作周期", exact=True).press("Enter")
+        cycle = page.get_by_role("spinbutton", name="工作周期", exact=True)
+        original_cycle = cycle.input_value()
+        assert original_cycle != "17"
+        cycle.fill("17")
+        cycle.press("Enter")
+        expect(cycle).to_have_value("17")
         page.get_by_role("button", name="撤销 Ctrl+Z", exact=True).click()
-        assert (
-            page.get_by_role("spinbutton", name="工作周期", exact=True).input_value()
-            == "13"
-        )
+        expect(cycle).to_have_value(original_cycle)
         checks.append("edit and undo")
         page.get_by_role("button", name="组件库", exact=True).click()
         page.get_by_role("button", name="光电传感器", exact=True).click()
@@ -501,6 +531,26 @@ def smoke():
         checks.append('replayed dispatch mode survives saving and historical fault injection forks the timeline')
         recover_unsaved_project(page)
         checks.append('opening a project replaces its recovery record; recovery can cancel or save pending edits')
+        page.locator(".project-button").click()
+        button("双来料分拣示例").click()
+        discard = button("放弃这次修改")
+        if discard.is_visible():
+            discard.click()
+        expect(page.get_by_role("heading", level=1)).to_have_text("双来料分拣示范线")
+        button("单步运行").click()
+        destinations = page.get_by_role("combobox", name="RB-01 分拣去向")
+        expect(destinations).to_have_count(2)
+        expect(destinations.nth(0)).to_have_value("LANE-01")
+        expect(destinations.nth(1)).to_have_value("LANE-02")
+        button("下达并单步").click()
+        expect(page.locator(".terminal-head > code")).to_have_text("00:00:01")
+        button("单步运行").evaluate("button => { for (let i = 0; i < 139; i++) button.click(); }")
+        expect(page.locator(".terminal-head > code")).to_have_text("00:02:20", timeout=90000)
+        page.locator(".sort-lanes summary").click()
+        for lane in ["LANE-01", "LANE-02"]:
+            expect(page.get_by_role("row", name=lane, exact=False)).to_contain_text(re.compile(r"[1-9]\d* 件"))
+        page.screenshot(path=str(out / "cross-line-sorting.png"))
+        checks.append("two independent infeed and inspection lines open with distinct work-order destinations")
         browser.close()
     http.shutdown()
     (out / "ui-tests.json").write_text(

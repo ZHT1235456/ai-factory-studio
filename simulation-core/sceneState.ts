@@ -215,11 +215,12 @@ export function sceneState(
         const plan = selectedPlan(layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant);
         if (plan) {
           const start = v.job?.partId === j.partId && v.job.from === j.from ? v.job.elapsed : 0;
-          const t = mix(start, u.job?.elapsed ?? plan.duration, alpha),
+          const end = u.job?.elapsed ?? (start < plan.gripAt ? 0 : plan.duration);
+          const t = mix(start, end, alpha),
             arm = atArm(plan, t);
           pose.joints = arm.joints;
           pose.aperture = arm.aperture;
-          pose.phase = arm.label;
+          pose.phase = u.job?.retreat || v.job?.retreat ? '退出取件区' : arm.label;
           const item = (current.get(j.partId) ?? previous.get(j.partId))?.part;
           const handling = plan.cell && cellPose(plan, t);
           pose.hasCarrier = handling ? handling.carrier : !!item?.tray;

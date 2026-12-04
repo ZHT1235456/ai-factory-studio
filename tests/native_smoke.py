@@ -101,7 +101,11 @@ def verify(exe, online):
                 expect(page.locator(".project-button")).to_contain_text("精密加工示范线")
                 cell = page.get_by_role("button", name="聚焦机器人 RB-01")
                 cell.click()
-                expect(page.locator(".identity strong")).to_have_text("六轴工业机器人")
+                expect(page.locator(".identity strong")).to_have_text("共享分拣机器人")
+                page.locator(".sort-lanes summary").click()
+                expect(page.get_by_role("table", name="分拣支线实况")).to_contain_text("CNC-03")
+                page.locator(".sort-lanes summary").click()
+                checks["native_shared_sorter"] = True
                 page.get_by_role("button", name="人工停机", exact=True).click()
                 expect(cell).to_contain_text("机械臂停机")
                 page.get_by_role("button", name="恢复设备", exact=True).click()

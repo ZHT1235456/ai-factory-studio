@@ -1,4 +1,4 @@
-import { atArm, keyOfPlan } from '../../../simulation-core/armMotion';
+import { atArm, keyOfPlan, selectedPlan } from '../../../simulation-core/armMotion';
 import React, { useState } from 'react';
 import {
   SlidersHorizontal,
@@ -55,7 +55,7 @@ export function Inspector() {
     );
   const put = (patch: Partial<Device>) => updateDevice(d.id, patch),
     u = sim?.units[d.id];
-  const plan = u?.job && layout?.plans[keyOfPlan(d.id, u.job.from, u.job.to)];
+  const plan = u?.job && selectedPlan(layout?.plans[keyOfPlan(d.id, u.job.from, u.job.to)], u.job.variant);
   const tending =
     d.kind === 'robot' && Object.values(layout?.plans ?? {}).some((plan) => plan.task && plan.robot === d.id);
   const issues = layout?.issues.filter((i) => i.devices.includes(d.id)) ?? [];
@@ -106,6 +106,16 @@ export function Inspector() {
           </div>
         ))}
         {u?.reason && <p className="note">{u.reason}</p>}
+        {d.kind === 'robot' && (
+          <label className="sorting-switch">
+            <input
+              type="checkbox"
+              checked={!!d.sorting}
+              onChange={(e) => put({ sorting: e.target.checked })}
+            />
+            按工单分拣
+          </label>
+        )}
         {tending && (
           <div className="motion-readout">
             <small>工件交接记录</small>
@@ -130,7 +140,7 @@ export function Inspector() {
             </small>
             <strong>
               {plan.task === 'load' ? '上料 · ' : plan.task === 'unload' ? '下料 · ' : ''}
-              {atArm(plan, u.job.elapsed).label}
+              {u.job.retreat ? '退出取件区' : atArm(plan, u.job.elapsed).label}
             </strong>
           </div>
         )}

@@ -5,6 +5,7 @@ import {
   rng,
   scheduledOrders,
   transportLinks,
+  validateSortDestinations,
   type Circuit,
   type Device,
   type OrderPlan,
@@ -13,6 +14,7 @@ import {
   type WorkOrder,
 } from './project';
 import { atDistance, length, carrierBox } from './route';
+import { ProductionRoutes } from './productionRoutes';
 import { compileLayout, edgeKey, type Layout } from './layout';
 import { keyOfPlan, payloadVariant, selectedPlan, type ArmPlan } from './armMotion';
 import {
@@ -82,9 +84,20 @@ export interface Unit {
   completed: number;
   loads?: number;
   unloads?: number;
+  sorted?: Record<string, number>;
+  sortWaitSeconds?: number;
+  readySince?: number;
   feedTravel?: number;
   reason?: string;
-  job?: { from: string; to: string; partId: number; elapsed: number; variant?: string };
+  job?: {
+    from: string;
+    to: string;
+    partId: number;
+    elapsed: number;
+    variant?: string;
+    sortWait?: number;
+    retreat?: boolean;
+  };
   exit?: XYZ;
   inspected?: number;
   nextInspection?: 'rework' | 'scrap';
@@ -192,11 +205,14 @@ export class Factory {
   private readonly minDriveTime = new Map<string, number>();
   private roadThisTick: ReturnType<typeof carrierBox>[] = [];
   private readonly armPlans = new Map<string, ArmPlan[]>();
+  private readonly sortInputs = new Set<string>();
+  readonly productionRoutes: ProductionRoutes;
   state: Snapshot;
   constructor(project: Project, snapshot?: Snapshot, layout?: Layout) {
     this.p = copy(project);
     this.nodes = this.p.devices.filter(productive);
     this.layout = layout ?? compileLayout(this.p);
+    this.productionRoutes = new ProductionRoutes(this.p, this.layout);
     this.arms = this.nodes.filter((d) => d.kind === 'robot');
     this.carriers = this.nodes.filter((d) => d.kind === 'agv');
     this.belts = this.nodes.filter((d) => d.kind === 'conveyor');
@@ -241,11 +257,11 @@ export class Factory {
           Math.max(2, length(this.layout.routes[d.id]) / (1.35 * (unloadStart - loadEnd))),
         );
       if (d.kind === 'conveyor' && !conveyorFits(d, true)) this.narrowBelts.add(d.id);
-      if (d.kind === 'robot')
-        this.armPlans.set(
-          d.id,
-          Object.values(this.layout.plans).filter((p) => p.robot === d.id),
-        );
+      if (d.kind === 'robot') {
+        const plans = Object.values(this.layout.plans).filter((p) => p.robot === d.id);
+        this.armPlans.set(d.id, plans);
+        if (d.sorting) for (const plan of plans) this.sortInputs.add(plan.from);
+      }
     }
     this.transferZones = new TransferZones(this.layout, this.outputs, this.nodes);
     this.state = {
@@ -384,6 +400,7 @@ export class Factory {
   reviseOrders(orders: WorkOrder[], firstIssue = false) {
     const s = this.state;
     const total = validateOrderChange(this.p, s, orders);
+    validateSortDestinations(this.p, orders);
     const before = scheduledOrders(this.p);
     if (!firstIssue && this.p.orders?.length && JSON.stringify(before) === JSON.stringify(orders)) return;
     if (!this.p.orders?.length && s.created) {
@@ -578,6 +595,7 @@ export class Factory {
     this.state.units[d.id].queue.push(arrival);
   }
   private finish(d: Device, u: Unit) {
+    delete u.readySince;
     if (d.kind === 'source' && u.active) {
       const h = feedDimensions(d);
       const from = u.active.entry ? feedLocal(d, u.active.entry)[0] : h.x;
@@ -602,6 +620,44 @@ export class Factory {
       return j ? [selectedPlan(this.layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant)!.sweep] : [];
     });
   }
+  private sortTrip(plan: ArmPlan, part: Part) {
+    return plan.task !== 'unload' && part.id > 0 && !part.nextStops && !part.reworkStation;
+  }
+  private sortDestination(robot: Device, plan: ArmPlan, part: Part) {
+    if (!robot.sorting || !this.sortTrip(plan, part)) return;
+    const routes = this.p.orders?.find((o) => o.id === part.order)?.sortDestinations;
+    return routes && Object.hasOwn(routes, robot.id) ? routes[robot.id] : undefined;
+  }
+  private armOrder(d: Device, a: ArmPlan, b: ArmPlan, rates?: StationRates, openLanes?: Set<string>) {
+    const srcA = this.state.units[a.from],
+      srcB = this.state.units[b.from];
+    if (!d.sorting) return srcA.active!.entered - srcB.active!.entered;
+    const oldest = (srcA.readySince ?? srcA.active!.entered) - (srcB.readySince ?? srcB.active!.entered);
+    if (oldest) return oldest;
+    if (a.from !== b.from) {
+      const orders = this.p.orders;
+      const oa = orders?.find((o) => o.id === srcA.active!.order),
+        ob = orders?.find((o) => o.id === srcB.active!.order);
+      return (
+        (ob?.priority ?? 0) - (oa?.priority ?? 0) ||
+        (oa?.due ?? Infinity) - (ob?.due ?? Infinity) ||
+        a.from.localeCompare(b.from)
+      );
+    }
+    const work = (id: string) => {
+      const dest = this.byId.get(id)!,
+        u = this.state.units[id];
+      return (u.remaining + (u.queue.length + 1) * dest.cycle) / stationRate(dest, rates);
+    };
+    const counts = this.state.units[d.id].sorted;
+    return (
+      Number(!!openLanes?.has(b.to)) - Number(!!openLanes?.has(a.to)) ||
+      work(a.to) - work(b.to) ||
+      (counts?.[a.to] ?? 0) - (counts?.[b.to] ?? 0) ||
+      a.duration - b.duration ||
+      a.to.localeCompare(b.to)
+    );
+  }
   private advanceArms(rates?: StationRates) {
     for (const d of this.arms) {
       const u = this.state.units[d.id];
@@ -617,8 +673,13 @@ export class Factory {
           })
           .filter((plan) => {
             const src = this.state.units[plan.from];
+            const fixed = src.active && this.sortDestination(d, plan, src.active);
             return (
               src.active &&
+              (!d.sorting ||
+                !this.sortTrip(plan, src.active) ||
+                this.productionRoutes.connected.has(plan.to)) &&
+              (!fixed || fixed === plan.to) &&
               this.permits(src.active, plan.from, d.id) &&
               this.permits(src.active, d.id, plan.to, 1) &&
               src.remaining === 0 &&
@@ -629,9 +690,18 @@ export class Factory {
               this.canAccept(this.byId.get(plan.to)!, src.active, plan.place, 2)
             );
           });
-        possible.sort(
-          (a, b) => this.state.units[a.from].active!.entered - this.state.units[b.from].active!.entered,
-        );
+        if (possible.length > 1) {
+          const openLanes = d.sorting
+            ? this.productionRoutes.reachable(
+                new Set(
+                  this.nodes
+                    .filter((n) => !this.state.units[n.id].stopped && !this.state.units[n.id].repair)
+                    .map((n) => n.id),
+                ),
+              )
+            : undefined;
+          possible.sort((a, b) => this.armOrder(d, a, b, rates, openLanes));
+        }
         const p = possible.find(
           (plan) =>
             !this.occupiedSweeps().some((b) => overlap(plan.sweep, b)) &&
@@ -652,7 +722,15 @@ export class Factory {
         }
         const part = this.state.units[p.from].active!;
         const variant = payloadVariant(this.layout.plans[keyOfPlan(d.id, p.from, p.to)], part);
-        u.job = { from: p.from, to: p.to, partId: part.id, elapsed: 0, ...(variant && { variant }) };
+        const sorting = d.sorting && this.sortTrip(p, part);
+        u.job = {
+          from: p.from,
+          to: p.to,
+          partId: part.id,
+          elapsed: 0,
+          ...(variant && { variant }),
+          ...(sorting && { sortWait: this.state.t - (this.state.units[p.from].readySince ?? this.state.t) }),
+        };
         u.duration = p.duration;
         u.remaining = p.duration;
         u.mode = 'busy';
@@ -664,6 +742,26 @@ export class Factory {
         plan = selectedPlan(this.layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant)!,
         src = this.state.units[j.from],
         dst = this.state.units[j.to];
+      const rate = stationRate(d, rates);
+      // Until the grip is confirmed the part belongs to the source. Reverse the approach along
+      // the checked trajectory before choosing another branch. A held load keeps its reservation.
+      if (
+        d.sorting &&
+        j.elapsed < plan.gripAt &&
+        (j.retreat || src.stopped || src.repair || dst.stopped || dst.repair)
+      ) {
+        j.retreat = true;
+        j.elapsed = Math.max(0, j.elapsed - rate);
+        u.remaining = j.elapsed;
+        u.busy++;
+        this.state.energy += (d.kw * 0.85 * (0.25 + 0.75 * rate ** 2)) / 3600;
+        u.mode = 'busy';
+        if (!j.elapsed) {
+          delete u.job;
+          u.mode = 'idle';
+        }
+        continue;
+      }
       if (
         (j.elapsed < (plan.task === 'unload' ? plan.fixtureAt![1] : plan.gripAt) &&
           (src.repair || src.stopped)) ||
@@ -676,7 +774,6 @@ export class Factory {
         this.hold(d, u, '交接工位故障，保持当前关节和工件位置');
         continue;
       }
-      const rate = stationRate(d, rates);
       const nextEvent = [
         plan.gripAt,
         ...(plan.cell?.dockTimes ?? []),
@@ -699,6 +796,23 @@ export class Factory {
       }
       if (j.elapsed === plan.releaseAt) {
         this.enqueue(this.byId.get(j.to)!, u.active!, plan.place);
+        if (j.sortWait !== undefined) {
+          const counts = (u.sorted ??= {});
+          counts[j.to] = (counts[j.to] ?? 0) + 1;
+          u.sortWaitSeconds = (u.sortWaitSeconds ?? 0) + j.sortWait;
+          this.log(
+            d.id,
+            'process',
+            '分拣 #' +
+              j.partId +
+              (u.active!.order ? ' · ' + u.active!.order : '') +
+              ' → ' +
+              this.byId.get(j.to)!.name +
+              ' (' +
+              j.to +
+              ')',
+          );
+        }
         if (plan.task) {
           const counter = plan.task === 'load' ? 'loads' : 'unloads';
           u[counter] = (u[counter] ?? 0) + 1;
@@ -971,6 +1085,7 @@ export class Factory {
       return;
     const s = this.state;
     let part = u.active;
+    if (this.sortInputs.has(d.id)) u.readySince ??= s.t;
     if (d.kind === 'source' && part.id < 0) {
       s.trayPools![d.id].push(part.tray!);
       this.log(d.id, 'process', '空托盘 P' + part.tray + ' 已入盘仓');
@@ -1039,9 +1154,15 @@ export class Factory {
       );
     });
     if (!choices.length) {
+      const fixedTargets = new Set<string>();
       const armTargets = outputs.flatMap((o) =>
         (this.armPlans.get(o.id) ?? [])
-          .filter((p) => p.from === d.id && this.permits(part, o.id, p.to, 1))
+          .filter((p) => {
+            if (p.from !== d.id || !this.permits(part, o.id, p.to, 1)) return false;
+            const fixed = this.sortDestination(o, p, part);
+            if (fixed) fixedTargets.add(fixed);
+            return !fixed || fixed === p.to;
+          })
           .map((p) => p.to),
       );
       if (part.tray) {
@@ -1053,6 +1174,10 @@ export class Factory {
           this.hold(d, u, targets.join('、') + ' 输送面过窄，托盘留在上游');
           return;
         }
+      }
+      if (fixedTargets.size) {
+        this.hold(d, u, '工单 ' + part.order + ' 等待指定支线 ' + [...fixedTargets].join('、') + ' 接收');
+        return;
       }
       this.hold(
         d,

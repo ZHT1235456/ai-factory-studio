@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Clock3, ListPlus, Trash2 } from 'lucide-react';
-import { scheduledOrders, type WorkOrder } from '../../../simulation-core/project';
+import { scheduledOrders, sortingCells, type WorkOrder } from '../../../simulation-core/project';
 import { orderCounts, validateOrderChange } from '../../../simulation-core/engine';
 import { get, set, submitOrders, useStudio } from './store';
 import { Button, clock } from './widgets';
@@ -35,6 +35,7 @@ export function Orders() {
           : '下达并开工';
   const status = !s.orderConfirmed ? '待下达' : s.settled ? '已收工' : s.playing ? '生产中' : '已暂停';
   const orders = rows.map((r) => r.order);
+  const cells = sortingCells(s.p);
   const total = orders.reduce((n, o) => n + (Number.isFinite(o.quantity) ? o.quantity : 0), 0);
   const changeRows = (next: Row[]) => {
     setRows(next);
@@ -137,6 +138,28 @@ export function Orders() {
                   </label>
                 ))}
               </div>
+              {cells.map(({ robot, lanes }) => (
+                <label className="order-routing" key={robot.id}>
+                  {robot.id} 分拣去向
+                  <select
+                    aria-label={robot.id + ' 分拣去向'}
+                    value={o.sortDestinations?.[robot.id] ?? ''}
+                    onChange={(e) => {
+                      const next = { ...o.sortDestinations };
+                      if (e.target.value) next[robot.id] = e.target.value;
+                      else delete next[robot.id];
+                      update(key, { sortDestinations: Object.keys(next).length ? next : undefined });
+                    }}
+                  >
+                    <option value="">自动分配可用支线</option>
+                    {lanes.map((lane) => (
+                      <option key={lane.id} value={lane.id}>
+                        {lane.name}（{lane.id}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
               <div className="order-progress" aria-hidden="true">
                 <i
                   style={{

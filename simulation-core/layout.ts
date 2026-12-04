@@ -115,8 +115,8 @@ export function compileLayout(p: Project): Layout {
     }
   }
   for (const [a, b] of links) {
-    const pick = tendingArms.has(b);
-    if (!pick && !tendingArms.has(a)) continue;
+    const pick = tendingArms.has(b) || byId.get(b)?.sorting;
+    if (!pick && !tendingArms.has(a) && !byId.get(a)?.sorting) continue;
     const d = byId.get(pick ? a : b)!;
     if (d.robotTended || d.kind === 'agv' || d.kind === 'robot') continue;
     const length = Math.hypot(support(d, 1)[0] - support(d, 0)[0], support(d, 1)[2] - support(d, 0)[2]);

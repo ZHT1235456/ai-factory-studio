@@ -1689,6 +1689,14 @@ h4 small {
 .cell-activity b {
   margin-right: 4px;
 }
+.sort-lanes { font-size: 11px; color: var(--muted); }
+.sort-lanes summary { cursor: pointer; padding: 2px 0; }
+.sort-lanes table { width: 100%; border-collapse: collapse; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.sort-lanes th, .sort-lanes td { text-align: left; padding: 2px 3px; }
+.sort-lanes td:last-child, .sort-lanes th:last-child { text-align: right; }
+.order-routing, .sorting-switch { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.order-routing select { flex: 1; min-width: 0; }
+.sorting-switch input { width: auto; }
 .loop-dialog table {
   width: 100%;
   border-collapse: collapse;

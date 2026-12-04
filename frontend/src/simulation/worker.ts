@@ -1,12 +1,15 @@
 import { Factory, WINDOW, type Snapshot, type Action } from '../../../simulation-core/engine';
 import {
   parseProject,
+  sortingCells,
+  sortingDemo,
   usesCirculation,
   type OrderPlan,
   type Project,
 } from '../../../simulation-core/project';
 import { layoutTrajectory, loopTrajectory } from '../../../simulation-core/data';
 import { layoutContext } from '../../../simulation-core/layoutContext';
+import { compareSorting } from '../../../simulation-core/sortingTrial';
 import { cem, type Weights } from '../../../simulation-core/model';
 import baseWeights from '../../../experiments/topology-v3-cpu/weights.json';
 import loopWeights from '../../../experiments/circulation-v4-cpu/weights.json';
@@ -30,6 +33,7 @@ interface Frame {
 }
 let revision = 0;
 let context: number[] = [];
+let timelineStations: string[] = [];
 let preview: Factory;
 let sim: Factory,
   playing = false,
@@ -85,12 +89,7 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
   const decision = sim.state.dispatch?.current ?? (newWindow ? preview.state.dispatch?.current : undefined);
   const sample = frames.filter((_, i) => i % 3 === 0);
   const current = rollingObservation(cursor), previous = rollingObservation(cursor - WINDOW);
-  const lanes = Object.fromEntries(
-    sim.nodes
-      .filter((d) => ['cnc', 'robot', 'agv', 'inspection'].includes(d.kind))
-      .slice(0, 5)
-      .map((d) => [d.id, sample.map((f) => f.s.units[d.id].mode)]),
-  );
+  const lanes = Object.fromEntries(timelineStations.map((id) => [id, sample.map((f) => f.s.units[id].mode)]));
   postMessage({
     type: 'state',
     revision,
@@ -151,6 +150,9 @@ function load(p: Project, keep = false) {
   const old = sim;
   orderConfirmed = keep && orderConfirmed;
   sim = new Factory(p);
+  const cells = sortingCells(p).flatMap(({ robot, lanes }) => [robot, ...lanes]);
+  const other = sim.nodes.filter((d) => ['cnc', 'robot', 'agv', 'inspection'].includes(d.kind));
+  timelineStations = [...new Set([...cells, ...other].map((d) => d.id))].slice(0, 5);
   weights = override?.weights ?? (usesCirculation(p) ? loopWeights : baseWeights);
   preview = new Factory(sim.p, undefined, sim.layout);
   playing = false;
@@ -188,6 +190,7 @@ function load(p: Project, keep = false) {
             d.robotTended,
             d.frontFace,
             d.backFace,
+            d.sorting,
             d.kind === 'robot' ? d.cycle : 0,
           ]),
         ]);
@@ -271,7 +274,9 @@ self.onmessage = (e) => {
         fraction = 0;
         cursor = idx;
         const plan = frames[idx].plan;
-        const changedPlan = sim.p.orders !== plan.orders || sim.p.order !== plan.order ||
+        const changedPlan =
+          sim.p.orders !== plan.orders ||
+          sim.p.order !== plan.order ||
           sim.p.autoDispatch !== plan.autoDispatch;
         Object.assign(sim.p, plan);
         Object.assign(preview.p, plan);
@@ -302,18 +307,25 @@ self.onmessage = (e) => {
         else sim.inspectNext(m.id, m.outcome);
         recordIntervention();
         break;
+      case 'compareSorting': {
+        playing = false;
+        fraction = 0;
+        publish();
+        postMessage({ type: 'sortingComparison', revision, results: compareSorting(loopWeights) });
+        break;
+      }
       case 'compareDispatch': {
         playing = false;
         fraction = 0;
         publish();
-        const test = m.acceptance ? acceptanceLine() : sim;
+        const test = m.acceptance ? acceptanceLine(sortingDemo()) : sim;
         const w = m.acceptance ? loopWeights : weights;
         const results = compareDispatch(
           test,
           w,
           m.acceptance ? windowClock(test, w) : clock,
           !!m.acceptance,
-          1800,
+          m.acceptance ? 3600 : 1800,
           true,
         );
         postMessage({ type: 'comparison', revision, results });
@@ -323,7 +335,7 @@ self.onmessage = (e) => {
         weights = m.weights;
         override = { name: m.name, weights };
         // A checkpoint switch can happen halfway through a window. Its origin counters remain valid.
-        clock.previous = rollingObservation(cursor - (sim.state.t ? (sim.state.t - 1) % WINDOW + 1 : 0));
+        clock.previous = rollingObservation(cursor - (sim.state.t ? ((sim.state.t - 1) % WINDOW) + 1 : 0));
         if (sim.state.dispatch) delete sim.state.dispatch.current;
         restartFrames(true);
         publish();
@@ -344,7 +356,8 @@ self.onmessage = (e) => {
         if (m.plan)
           strategies.push({
             name: 'CEM 推荐',
-            actions: cem(weights, previous, x, sim.p.seed + sim.state.t, m.horizon, 36, 4, context, limits).actions,
+            actions: cem(weights, previous, x, sim.p.seed + sim.state.t, m.horizon, 36, 4, context, limits)
+              .actions,
           });
         const branches = strategies.map((s, index) => {
           const now = performance.now();
@@ -379,15 +392,17 @@ self.onmessage = (e) => {
           latency: performance.now() - start,
           timestamp: sim.state.t,
           forecastEpoch: m.forecastEpoch,
-          remote: m.remoteRequest ? {
-            request: m.remoteRequest,
-            run: modelName(),
-            history: previous,
-            observation: x,
-            actions: branches.at(-1)!.actions,
-            layout_context: context,
-            limits,
-          } : undefined,
+          remote: m.remoteRequest
+            ? {
+                request: m.remoteRequest,
+                run: modelName(),
+                history: previous,
+                observation: x,
+                actions: branches.at(-1)!.actions,
+                layout_context: context,
+                limits,
+              }
+            : undefined,
           uncertainty: weights.uncertainty[8],
         });
         break;

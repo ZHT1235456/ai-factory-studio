@@ -76,6 +76,7 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   cncGuard(g, m);
   panel(g, 1.18, 1.4, 1.13, 0.55);
   plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);
+  if (d.backFace) plate(g, d.name, 0, 2.23, 0.861, 1.18, 0.132);
   for (let i = 0; i < 9; i++) box(g, ink, -1.2, 0.76 + i * 0.055, 1.099, 0.43, 0.02, 0.018);
   // Hinged service hatch and stamped ventilation slots on the exposed side.
   box(g, silver, 1.556, 1.34, -0.1, 0.018, 1.37, 1.69, true);

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { change, openOrders, send, set, useStudio } from './store';
 import { Button, Num } from './widgets';
-import { productive, scheduledOrders, type Circuit } from '../../../simulation-core/project';
+import { productive, scheduledOrders, sortingCells, type Circuit } from '../../../simulation-core/project';
 import { orderCounts, statusName, WINDOW } from '../../../simulation-core/engine';
 import { driveLabel, stationRate } from '../../../simulation-core/stationRates';
 import { atArm, keyOfPlan, selectedPlan } from '../../../simulation-core/armMotion';
@@ -13,16 +13,26 @@ export function DispatchStrip() {
     applied = d?.current ?? (last && last.t + WINDOW === s.sim?.t ? last : undefined);
   const cells = Object.values(s.layout?.plans ?? {}).filter((p) => p.task === 'load');
   const cell = cells.find((p) => s.selected.includes(p.robot) || s.selected.includes(p.to)) ?? cells[0];
-  const arm = cell && s.sim?.units[cell.robot],
+  const sorters = useMemo(() => sortingCells(s.p), [s.p]);
+  const sorter =
+    sorters.find((c) => s.selected.includes(c.robot.id) || c.lanes.some((l) => s.selected.includes(l.id))) ??
+    (cell && s.selected.includes(cell.robot) ? undefined : sorters[0]);
+  const robotId = sorter?.robot.id ?? cell?.robot;
+  const arm = robotId ? s.sim?.units[robotId] : undefined,
     machine = cell && s.sim?.units[cell.to],
     job = arm?.job;
-  const trip = job && selectedPlan(s.layout?.plans[keyOfPlan(cell.robot, job.from, job.to)], job.variant);
+  const trip =
+    robotId && job
+      ? selectedPlan(s.layout?.plans[keyOfPlan(robotId, job.from, job.to)], job.variant)
+      : undefined;
   let activity = '等待来料';
   if (arm?.stopped || arm?.repair) activity = '机械臂停机';
-  else if (machine?.stopped || machine?.repair) activity = '机床停机';
-  else if (trip && job)
-    activity = '#' + job.partId + ' · ' + atArm(trip, job.elapsed).label;
-  else if (machine?.active)
+  else if (trip && job) {
+    const phase = job.retreat ? '退出取件区' : atArm(trip, job.elapsed).label;
+    activity =
+      '#' + job.partId + (sorter ? ' · ' + (trip.task === 'unload' ? job.from : job.to) : '') + ' · ' + phase;
+  } else if (!sorter && (machine?.stopped || machine?.repair)) activity = '机床停机';
+  else if (!sorter && machine?.active)
     activity =
       (machine.remaining ? (cell.cell ? '背面倒角 #' : '机内加工 #') : '工装待取 #') + machine.active.id;
   return (
@@ -68,15 +78,58 @@ export function DispatchStrip() {
           {last.t}–{last.t + 12} 秒 · 预计 {last.estimate.toFixed(1)} / 实出 {last.actual} 件
         </small>
       )}
-      {cell && (
+      {robotId && (
         <button
           className="cell-activity"
-          aria-label={'聚焦机器人 ' + cell.robot}
-          onClick={() => set((s) => ({ selected: [cell.robot], focus: s.focus + 1 }))}
+          aria-label={'聚焦机器人 ' + robotId}
+          onClick={() => set((s) => ({ selected: [robotId], focus: s.focus + 1 }))}
         >
-          <b>{cell.robot}</b> {activity}
+          <b>{robotId}</b> {activity}
           <span aria-hidden="true"> ›</span>
         </button>
+      )}
+      {sorter && (
+        <details className="sort-lanes">
+          <summary>
+            分拣去向 ·{' '}
+            {sorter.lanes.length === 2
+              ? sorter.lanes.map((l) => l.id + ' ' + (arm?.sorted?.[l.id] ?? 0)).join(' / ')
+              : sorter.lanes.length + ' 条支线'}
+          </summary>
+          <table aria-label="分拣支线实况">
+            <thead>
+              <tr>
+                <th>接收工位</th>
+                <th>状态</th>
+                <th>已分入</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorter.lanes.map((lane) => {
+                const u = s.sim?.units[lane.id];
+                const status =
+                  u?.stopped || u?.repair
+                    ? '停机'
+                    : job?.to === lane.id
+                      ? '等待放件'
+                      : job?.from === lane.id
+                        ? '正在取件'
+                        : u?.active
+                          ? (u.remaining ? '运行' : '待取') + ' #' + u.active.id
+                          : u?.queue.length
+                            ? '已到件'
+                            : '空闲';
+                return (
+                  <tr key={lane.id}>
+                    <th title={lane.name}>{lane.id}</th>
+                    <td>{status}</td>
+                    <td>{arm?.sorted?.[lane.id] ?? 0} 件</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </details>
       )}
     </section>
   );
@@ -351,7 +404,7 @@ export function Circulation({ showRates = false }: { showRates?: boolean }) {
       {tab === '对照' && (
         <>
           <p>从同一快照分别执行固定节拍、整线调度和逐台调速，最多推进 1800 个仿真秒。</p>
-          <p>20 件验收从零开始，安排一次返修、一次报废，并在第 110–155 秒停掉 CNC-02。</p>
+          <p>双线示范的 20 件验收从零开始，安排一次返修、一次报废，并在第 110–155 秒停掉 CNC-02。</p>
           <div className="dialog-actions">
             <Button label="从当前快照对照" disabled={s.comparing} onClick={() => compare(false)}>
               从当前快照对照
@@ -361,6 +414,49 @@ export function Circulation({ showRates = false }: { showRates?: boolean }) {
             </Button>
           </div>
           {s.comparing && <p role="status">正在复演三种控制策略…</p>}
+          <Button
+            label="比较单线与双线分拣"
+            disabled={s.comparing}
+            onClick={() => {
+              set({ comparing: true, sortingComparison: null });
+              send('compareSorting');
+            }}
+          >
+            比较单线与双线分拣
+          </Button>
+          {s.sortingComparison && (
+            <>
+              <p>
+                同一批 20 件环件，精加工基准周期 72 秒，种子 609。三组都启用逐台调速，关闭随机故障，全检合格。
+              </p>
+              <table aria-label="单线与双线分拣对照">
+                <thead>
+                  <tr>
+                    <th>分拣方式</th>
+                    <th>A / B 分入</th>
+                    <th>最后交付</th>
+                    <th>累计等臂</th>
+                    <th>两线同时加工</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.sortingComparison.map((row) => (
+                    <tr key={row.mode}>
+                      <th>
+                        {row.mode === 'auto' ? '双线自动' : row.mode === 'CNC-02' ? '只走 A 线' : '只走 B 线'}
+                      </th>
+                      <td>
+                        {row.sorted['CNC-02'] ?? 0} / {row.sorted['CNC-03'] ?? 0}
+                      </td>
+                      <td>{row.delivery === null ? '未交付' : row.delivery + ' 秒'}</td>
+                      <td>{row.sortWait} 秒</td>
+                      <td>{row.parallelSeconds} 秒</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           {s.comparison && (
             <table aria-label="调度对照结果">
               <caption>

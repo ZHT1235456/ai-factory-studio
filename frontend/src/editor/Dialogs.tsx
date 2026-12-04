@@ -21,7 +21,12 @@ import { capture } from '../renderer/Viewport';
 import { Button, Num } from './widgets';
 import { Orders } from './Orders';
 import { Circulation } from './Circulation';
-import { parseProject, usesCirculation } from '../../../simulation-core/project';
+import {
+  crossLineDemo,
+  machineTendingDemo,
+  parseProject,
+  usesCirculation,
+} from '../../../simulation-core/project';
 import beltExample from '../../../examples/belt-return.aifactory?raw';
 export function Dialogs() {
   const dialog = useStudio((s) => s.dialog),
@@ -153,6 +158,15 @@ export function Dialogs() {
                 </Button>
                 <Button icon={Layers} label="载入示范产线" onClick={() => newProject()}>
                   载入示范产线
+                </Button>
+                <Button
+                  label="单线双面加工示例"
+                  onClick={() => newProject(false, false, machineTendingDemo())}
+                >
+                  单线双面加工示例
+                </Button>
+                <Button label="双来料分拣示例" onClick={() => newProject(false, false, crossLineDemo())}>
+                  双来料分拣示例
                 </Button>
                 <Button
                   icon={Layers}

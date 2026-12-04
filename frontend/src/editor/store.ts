@@ -3,7 +3,8 @@ import { snapInput } from '../../../simulation-core/ports';
 import { create } from 'zustand';
 import {
   copy,
-  machineTendingDemo,
+  sortingDemo,
+  sortingCells,
   device,
   parseProject,
   scheduledOrders,
@@ -16,6 +17,7 @@ import {
 } from '../../../simulation-core/project';
 import type { Snapshot, Factory, Action } from '../../../simulation-core/engine';
 import type { compareDispatch } from '../../../simulation-core/dispatch';
+import type { compareSorting } from '../../../simulation-core/sortingTrial';
 export type CameraMode = '正交' | '透视' | '俯视' | '第一人称';
 type OrderIntent = 'run' | 'step' | 'edit';
 export interface Branch {
@@ -78,6 +80,7 @@ export interface State {
   modelName: string;
   loopObservation: number[];
   comparison: ReturnType<typeof compareDispatch> | null;
+  sortingComparison: ReturnType<typeof compareSorting> | null;
   comparing: boolean;
 }
 export const worker = new Worker(new URL('../simulation/worker.ts', import.meta.url), { type: 'module' });
@@ -132,6 +135,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       loopObservation: [],
       previous: [],
       comparison: null,
+      sortingComparison: null,
       comparing: false,
       playing: false,
       orderConfirmed: false,
@@ -142,7 +146,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   }
   worker.postMessage({ type, revision, forecastEpoch, ...props });
 }
-const initial = machineTendingDemo();
+const initial = sortingDemo();
 export const useStudio = create<State>(() => ({
   p: initial,
   selected: ['CNC-01'],
@@ -192,6 +196,7 @@ export const useStudio = create<State>(() => ({
   modelReady: false,
   modelName: 'circulation-v4-cpu',
   comparison: null,
+  sortingComparison: null,
   comparing: false,
   loopObservation: [],
 }));
@@ -208,6 +213,17 @@ export function change(fn: (p: Project) => void) {
     p = copy(s.p);
   try {
     fn(p);
+    // Removing a lane or its connection also removes that destination from the order form.
+    const cells = sortingCells(p);
+    for (const order of p.orders ?? []) {
+      for (const [id, to] of Object.entries(order.sortDestinations ?? {}))
+        if (!cells.some((c) => c.robot.id === id && c.lanes.some((l) => l.id === to))) {
+          delete order.sortDestinations![id];
+          notify(order.id + ' 已移除 ' + id + ' 的指定去向，恢复自动分拣');
+        }
+      if (order.sortDestinations && !Object.keys(order.sortDestinations).length)
+        delete order.sortDestinations;
+    }
     parseProject(JSON.stringify(p));
   } catch (e) {
     notify(String(e));
@@ -300,6 +316,9 @@ export function duplicate() {
       .filter(([a, b]) => map.has(a) && map.has(b))
       .map(([a, b]) => [map.get(a)!, map.get(b)!] as [string, string]);
     p.links.push(...e);
+    for (const order of p.orders ?? [])
+      for (const [id, to] of Object.entries(order.sortDestinations ?? {}))
+        if (map.has(id) && map.has(to)) order.sortDestinations![map.get(id)!] = map.get(to)!;
     for (const c of s.p.circuits ?? []) {
       if (!c.stops.every((id) => map.has(id))) continue;
       const stops = c.stops.map((id) => map.get(id)!);
@@ -388,6 +407,7 @@ worker.onmessage = (e) => {
       ...(m.orderUpdate ? syncOrderPlan(m.orderUpdate.plan, m.orderUpdate.request) : {}),
     });
   if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
+  if (m.type === 'sortingComparison') set({ sortingComparison: m.results, comparing: false });
   if (m.type === 'orderError' && pendingOrders?.id === m.request) {
     pendingOrders = undefined;
     set({ orderError: m.message, orderPending: false });

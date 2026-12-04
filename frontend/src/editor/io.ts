@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { machineTendingDemo, demo, parseProject, type Project } from '../../../simulation-core/project';
+import { sortingDemo, demo, parseProject, type Project } from '../../../simulation-core/project';
 import { adopt, get, set, notify, worker } from './store';
 export const desktop = isTauri();
 const key = 'factory-studio-recovery-v1';
@@ -107,7 +107,7 @@ export async function recover(automatic = false) {
 export const newProject = (empty = false, practice = false, template?: Project) =>
   guard(async () => {
     if (desktop) await invoke('detach_project');
-    const p = template ?? (empty ? demo() : machineTendingDemo());
+    const p = template ?? (empty ? demo() : sortingDemo());
     if (empty) {
       p.devices = [];
       p.links = [];

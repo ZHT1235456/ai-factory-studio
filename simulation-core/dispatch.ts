@@ -32,27 +32,22 @@ export function observation(f: Factory, w: Weights) {
 export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
   if (f.settled())
     return Array.from({ length: horizon }, () => ({ available: 0, deliverable: 0, settled: true }));
-  const inputs = new Map<string, { from: string; arm?: string }[]>();
-  const normal = new Set(f.p.links.map(([a, b]) => edgeKey(a, b)));
-  const physical = new Set(Object.keys(f.layout.edges));
-  const connect = (from: string, to: string, arm?: string) => {
-    const upstream = inputs.get(to) ?? [];
-    upstream.push({ from, arm });
-    inputs.set(to, upstream);
-  };
-  for (const [from, to] of f.p.links) if (physical.has(edgeKey(from, to))) connect(from, to);
-  for (const plan of Object.values(f.layout.plans)) {
-    const pick = edgeKey(plan.from, plan.robot),
-      place = edgeKey(plan.robot, plan.to);
-    physical.add(pick);
-    physical.add(place);
-    if (normal.has(pick) && normal.has(place)) {
-      connect(plan.from, plan.to, plan.robot);
-      connect(plan.robot, plan.to);
-    }
-  }
+  const paths = f.productionRoutes;
   const orders = scheduledOrders(f.p).map((order) => ({ ...order, ...orderCounts(f.p, f.state, order.id) }));
   const pallets = f.nodes.reduce((n, d) => n + (d.palletCount ?? 0), 0);
+  const reservations = new Map<number, { robot: string; to: string }>();
+  for (const { id } of f.nodes) {
+    const u = f.state.units[id];
+    const job = u.job;
+    if (!job || job.retreat) continue;
+    const src = f.state.units[job.from],
+      dst = f.state.units[job.to];
+    if (
+      u.active?.id === job.partId ||
+      (src.active?.id === job.partId && !src.stopped && !src.repair && !dst.stopped && !dst.repair)
+    )
+      reservations.set(job.partId, { robot: id, to: job.to });
+  }
   return Array.from({ length: horizon }, (_, i) => {
     const span = (i + 1) * WINDOW;
     const open = new Set(
@@ -63,17 +58,11 @@ export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
         })
         .map((d) => d.id),
     );
-    const queue = f.nodes.filter((d) => d.kind === 'sink' && open.has(d.id)).map((d) => d.id);
-    const reachable = new Set(queue);
-    for (const id of queue) {
-      for (const { from, arm } of inputs.get(id) ?? []) {
-        if (!open.has(from) || (arm && !open.has(arm)) || reachable.has(from)) continue;
-        reachable.add(from);
-        queue.push(from);
-      }
-    }
+    const all = paths.reachable(open);
+    const perOrder = new Map(
+      orders.map((o) => [o.id, o.sortDestinations ? paths.reachable(open, o.sortDestinations) : all]),
+    );
     const sources = f.nodes.filter((d) => d.kind === 'source' && open.has(d.id));
-    const supply = sources.some((d) => reachable.has(d.id));
     const downstream = new Map<string, number>();
     for (const id of open) {
       const u = f.state.units[id];
@@ -81,12 +70,15 @@ export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
         if (part.id < 0) continue;
         // A rejected piece must finish its assigned rework circuit before resuming normal flow.
         const route = part.nextStops ?? [];
+        const order = part.order ?? orders[0].id;
+        const reachable = perOrder.get(order) ?? all;
+        const reservation = reservations.get(part.id);
         if (
-          !reachable.has(route.at(-1) ?? id) ||
-          route.some((to, i) => !open.has(to) || !physical.has(edgeKey(i ? route[i - 1] : id, to)))
+          (reservation && !open.has(reservation.robot)) ||
+          !reachable.has(route.at(-1) ?? reservation?.to ?? id) ||
+          route.some((to, i) => !open.has(to) || !paths.physical.has(edgeKey(i ? route[i - 1] : id, to)))
         )
           continue;
-        const order = part.order ?? orders[0].id;
         downstream.set(order, (downstream.get(order) ?? 0) + 1);
       }
     }
@@ -95,8 +87,9 @@ export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
     for (const order of orders) {
       const pending = order.quantity - order.good;
       const released = order.release <= f.state.t + span;
+      const supply = sources.some((d) => perOrder.get(order.id)!.has(d.id));
       available += released && sources.length ? pending : order.wip;
-      deliverable += released && supply ? pending : (downstream.get(order.id) ?? 0);
+      deliverable += (downstream.get(order.id) ?? 0) + (released && supply ? pending - order.wip : 0);
     }
     return pallets ? { available, deliverable, pallets } : { available, deliverable };
   });
@@ -357,8 +350,7 @@ export function controlledTick(f: Factory, w: Weights, context: number[], clock:
     }
   }
 }
-export function acceptanceLine() {
-  const p = machineTendingDemo();
+export function acceptanceLine(p = machineTendingDemo()) {
   for (const d of p.devices) {
     d.failure = 0;
     d.quality = 1;

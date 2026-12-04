@@ -470,14 +470,22 @@ function Scene() {
     const d = get().p.devices.find((n) => n.id === get().selected[0]);
     if (!d) return;
     const cart = d.kind === 'agv' ? motions.get(d.id)?.position : undefined;
-    const cell = Object.values(get().layout?.plans ?? {}).find(
-      (p) => p.robot === d.id && p.task === 'load' && p.cell,
-    );
+    const plans = Object.values(get().layout?.plans ?? {}).filter((p) => p.robot === d.id);
+    const cell = plans.find((p) => p.task === 'load' && p.cell);
     const target = new T.Vector3(cart?.x ?? d.x, d.height * d.scale * 0.45, cart?.z ?? d.z);
     const cam = orbit.current.object;
     let viewWidth = 0;
     const direction = new T.Vector3(4.5, 3.6, 5.4);
-    if (cell?.cell) {
+    if (d.sorting && plans.length) {
+      const points = plans.flatMap((p) =>
+        p.cell ? [p.pick, p.place, p.cell.dock, p.cell.pivot] : [p.pick, p.place],
+      );
+      const bounds = new T.Box3().setFromPoints(points.map((p) => new T.Vector3(...p)));
+      bounds.getCenter(target);
+      target.y += 0.35;
+      viewWidth = bounds.getSize(new T.Vector3()).length() + 2;
+      direction.set(4.7, 6.4, 1.8);
+    } else if (cell?.cell) {
       const bounds = new T.Box3().setFromPoints(
         [cell.pick, cell.place, cell.cell.dock, cell.cell.pivot].map((p) => new T.Vector3(...p)),
       );
@@ -487,9 +495,18 @@ function Scene() {
       const yaw = (get().p.devices.find((station) => station.id === cell.to)!.yaw * Math.PI) / 180;
       direction.set(-2.7, 3.7, 4.1).applyAxisAngle(new T.Vector3(0, 1, 0), yaw);
     }
+    if (d.sorting && viewWidth && cam instanceof T.PerspectiveCamera)
+      direction.setLength(
+        viewWidth / (2 * Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.min(1, cam.aspect)),
+      );
     cam.position.copy(target).add(direction);
     if (cam instanceof T.OrthographicCamera) {
-      cam.zoom = viewWidth ? Math.min((cam.right - cam.left) / viewWidth, (cam.top - cam.bottom) / 3.3) : 2.4;
+      cam.zoom = viewWidth
+        ? Math.min(
+            (cam.right - cam.left) / viewWidth,
+            (cam.top - cam.bottom) / (d.sorting ? viewWidth * 0.8 : 3.3),
+          )
+        : 2.4;
       cam.updateProjectionMatrix();
     }
     orbit.current.target.copy(target);
