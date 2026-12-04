@@ -1,5 +1,4 @@
-import { atArm, keyOfPlan, selectedPlan } from '../../../simulation-core/armMotion';
-import React, { useState } from 'react';
+import React from 'react';
 import {
   SlidersHorizontal,
   Focus,
@@ -10,12 +9,9 @@ import {
   ScanLine,
   Trash2,
   Copy,
-  Target,
 } from 'lucide-react';
-import { Vector3 } from 'three';
 import { statusName } from '../../../simulation-core/engine';
 import { productive, type Device } from '../../../simulation-core/project';
-import { inverse, limits } from '../procedural/robot';
 import { useStudio, get, set, updateDevice, send, notify, duplicate, removeSelected } from './store';
 import { Num, Button } from './widgets';
 import { Preview } from './Preview';
@@ -45,7 +41,6 @@ export function Inspector() {
     layout = useStudio((s) => s.layout),
     collision = useStudio((s) => s.collisions),
     d = p.devices.find((n) => n.id === ids[0]);
-  const [target, setTarget] = useState([0.5, 1.5, 0.25]);
   if (!d)
     return (
       <div className="empty">
@@ -55,9 +50,6 @@ export function Inspector() {
     );
   const put = (patch: Partial<Device>) => updateDevice(d.id, patch),
     u = sim?.units[d.id];
-  const plan = u?.job && selectedPlan(layout?.plans[keyOfPlan(d.id, u.job.from, u.job.to)], u.job.variant);
-  const tending =
-    d.kind === 'robot' && Object.values(layout?.plans ?? {}).some((plan) => plan.task && plan.robot === d.id);
   const issues = layout?.issues.filter((i) => i.devices.includes(d.id)) ?? [];
   const n = (key: keyof Device, label: string, min: number, max: number, step = 0.1, unit = '') => (
     <Num
@@ -106,7 +98,7 @@ export function Inspector() {
           </div>
         ))}
         {u?.reason && <p className="note">{u.reason}</p>}
-        {d.kind === 'robot' && (
+        {d.kind === 'transfer' && (
           <label className="sorting-switch">
             <input
               type="checkbox"
@@ -115,14 +107,6 @@ export function Inspector() {
             />
             按工单分拣
           </label>
-        )}
-        {tending && (
-          <div className="motion-readout">
-            <small>工件交接记录</small>
-            <strong>
-              已装入 {u?.loads ?? 0} 件 · 已取出 {u?.unloads ?? 0} 件
-            </strong>
-          </div>
         )}
         {u?.active?.tray && (
           <div className="data-row">
@@ -133,16 +117,10 @@ export function Inspector() {
             </code>
           </div>
         )}
-        {plan && u?.job && (
-          <div className="motion-readout">
-            <small>
-              工件 #{u.job.partId} · {plan.from} → {plan.to}
-            </small>
-            <strong>
-              {plan.task === 'load' ? '上料 · ' : plan.task === 'unload' ? '下料 · ' : ''}
-              {u.job.retreat ? '退出取件区' : atArm(plan, u.job.elapsed).label}
-            </strong>
-          </div>
+        {d.kind === 'transfer' && u?.active?.transferTo && (
+          <p className="motion-readout">
+            {u.active.id < 0 ? '空盘 P' + u.active.tray : '工件 #' + u.active.id} → {u.active.transferTo}
+          </p>
         )}
         <Group name="空间变换">
           <div className="two">
@@ -157,29 +135,29 @@ export function Inspector() {
             <>
               {d.kind === 'cnc' && (
                 <label className="stack-label">
-                  工件交接方式
+                  加工工序
                   <select
-                    aria-label="工件交接方式"
-                    value={d.backFace ? 'back' : d.frontFace ? 'front' : d.robotTended ? 'robot' : 'roller'}
+                    aria-label="加工工序"
+                    value={d.finishBore ? 'finish' : d.frontFace ? 'front' : 'roller'}
                     onChange={(e) =>
-                      put({
-                        robotTended: ['robot', 'back'].includes(e.target.value),
-                        backFace: e.target.value === 'back',
-                        frontFace: e.target.value === 'front',
-                      })
+                      put({ frontFace: e.target.value === 'front', finishBore: e.target.value === 'finish' })
                     }
                   >
-                    <option value="roller">两端滚道进出料</option>
-                    <option value="front">正面锪平 · 滚道进出</option>
-                    <option value="robot">外置单工装</option>
-                    <option value="back">背面内孔倒角 · 翻面座</option>
+                    <option value="roller">辊道进出 · 通用加工</option>
+                    <option value="front">正面锪平</option>
+                    <option value="finish">托盘定位 · 内孔精镗</option>
                   </select>
-                  {d.robotTended && <small>机床与机械臂双向连接。再将来料台连到臂、臂连到出料台。</small>}
                 </label>
               )}
               <div className="two">
                 {n('cycle', '工作周期', 1, 3600, 1, 's')}
-                {n('capacity', '缓冲容量', 1, 100, 1, '件')}
+                {d.kind === 'transfer' ? (
+                  <span className="stack-label">
+                    移载台容量<strong>1 件</strong>
+                  </span>
+                ) : (
+                  n('capacity', '缓冲容量', 1, 100, 1, '件')
+                )}
                 {n('kw', '额定功率', 0, 2000, 0.1, 'kW')}
                 {n('quality', '合格概率', 0, 1, 0.001)}
                 {d.kind === 'source' && (
@@ -296,48 +274,6 @@ export function Inspector() {
                 }}
               />
             </label>
-          </Group>
-        )}
-        {d.kind === 'robot' && (
-          <Group name="关节与逆运动学">
-            <div className="two">
-              {n('travel', '关节限位', 1, 180, 1, '°')}
-              {d.joints.map((v, i) => (
-                <Num
-                  key={i}
-                  label={'J' + (i + 1)}
-                  value={v}
-                  min={Math.max(-d.travel, limits[i][0])}
-                  max={Math.min(d.travel, limits[i][1])}
-                  step={1}
-                  unit="°"
-                  onChange={(x) => put({ joints: d.joints.map((old, j) => (i === j ? x : old)) })}
-                />
-              ))}
-            </div>
-            <div className="three">
-              {target.map((v, i) => (
-                <Num
-                  key={i}
-                  label={'目标 ' + 'XYZ'[i]}
-                  value={v}
-                  min={-4}
-                  max={4}
-                  onChange={(x) => setTarget(target.map((n, j) => (i === j ? x : n)))}
-                />
-              ))}
-            </div>
-            <Button
-              icon={Target}
-              label="求解末端位置"
-              onClick={() => {
-                const r = inverse(new Vector3(...target), d.joints, d.travel);
-                put({ joints: r.joints });
-                notify('末端位置残差 ' + r.error.toFixed(3) + ' m');
-              }}
-            >
-              求解末端位置
-            </Button>
           </Group>
         )}
         <Group name="可靠性与物理" open={false}>

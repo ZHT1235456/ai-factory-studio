@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "精密加工示范线",
+  "name": "精密加工示范线 · 闭环交付",
   "seed": 609,
   "order": 20,
   "devices": [
@@ -26,15 +26,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
       "palletCount": 6
@@ -61,22 +52,13 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
     {
       "id": "CNC-01",
       "kind": "cnc",
-      "name": "正面加工中心",
+      "name": "正面锪平中心",
       "group": "柔性加工单元",
       "x": -2.5,
       "z": -2.43,
@@ -95,15 +77,6 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
       "frontFace": true
@@ -111,10 +84,10 @@
     {
       "id": "CNC-02",
       "kind": "cnc",
-      "name": "背面内孔倒角中心",
+      "name": "内孔精镗中心",
       "group": "柔性加工单元",
       "x": 1.1,
-      "z": -3.1,
+      "z": -2.43,
       "yaw": 0,
       "scale": 1,
       "width": 3.2,
@@ -130,64 +103,20 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
-      "robotTended": true,
-      "backFace": true
+      "finishBore": true
     },
     {
-      "id": "RB-01",
-      "kind": "robot",
-      "name": "六轴工业机器人",
-      "group": "柔性加工单元",
-      "x": -0.28,
-      "z": 0.1,
-      "yaw": 0,
-      "scale": 1.75,
-      "width": 1.65,
-      "depth": 1.65,
-      "height": 2.15,
-      "color": "#ed812b",
-      "material": "喷漆钢",
-      "cycle": 4,
-      "kw": 3.5,
-      "capacity": 2,
-      "failure": 0.001,
-      "repair": 20,
-      "quality": 1,
-      "mass": 100,
-      "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        -20,
-        -64,
-        0,
-        -80,
-        0
-      ],
-      "route": [],
-      "section": "直线"
-    },
-    {
-      "id": "CV-02",
+      "id": "CV-LINK",
       "kind": "conveyor",
       "name": "工业传送带",
-      "group": "原料与输送",
-      "x": 2.8,
+      "group": "柔性加工单元",
+      "x": -0.7,
       "z": -0.75,
       "yaw": 0,
       "scale": 1,
-      "width": 3.4,
+      "width": 2.2,
       "depth": 0.9,
       "height": 0.92,
       "color": "#465665",
@@ -200,15 +129,31 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "CV-02",
+      "kind": "conveyor",
+      "name": "工业传送带",
+      "group": "原料与输送",
+      "x": 3.15,
+      "z": -0.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 2.7,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
       "route": [],
       "section": "直线"
     },
@@ -234,15 +179,6 @@
       "quality": 0.978,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -268,15 +204,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -302,15 +229,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [
         [
           0,
@@ -349,15 +267,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -383,15 +292,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -417,15 +317,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -451,15 +342,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -485,15 +367,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -519,15 +392,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -553,15 +417,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -587,15 +442,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -621,15 +467,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -655,15 +492,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -689,15 +517,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [
         [
           0,
@@ -726,11 +545,15 @@
     ],
     [
       "CNC-01",
-      "RB-01"
+      "CV-LINK"
     ],
     [
-      "RB-01",
+      "CV-LINK",
       "CNC-02"
+    ],
+    [
+      "CNC-02",
+      "CV-02"
     ],
     [
       "CV-02",
@@ -747,14 +570,6 @@
     [
       "AS-01",
       "OUT-01"
-    ],
-    [
-      "CNC-02",
-      "RB-01"
-    ],
-    [
-      "RB-01",
-      "CV-02"
     ]
   ],
   "autoDispatch": true,
@@ -788,9 +603,8 @@
         "IN-01",
         "CV-01",
         "CNC-01",
-        "RB-01",
+        "CV-LINK",
         "CNC-02",
-        "RB-01",
         "CV-02",
         "QC-01"
       ],

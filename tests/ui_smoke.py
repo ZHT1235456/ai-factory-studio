@@ -243,7 +243,7 @@ def smoke():
         viewport_height = page.locator(".viewport").bounding_box()["height"]
         page.locator(".side .forecast-metrics summary").click()
         assert page.locator(".viewport").bounding_box()["height"] == viewport_height
-        assert table.is_visible() and table.locator("tbody tr:has(td)").count() == 26
+        assert table.is_visible() and table.locator("tbody tr:has(td)").count() == 25
         assert table.locator("tbody tr:has(td)").first.locator("td").count() == 4
         assert table.get_by_text("剩余电量", exact=False).count() == 1
         page.locator(".forecast-metrics summary").click()
@@ -304,19 +304,21 @@ def smoke():
         assert results.get_by_role("columnheader", name="逐台调速").is_visible()
         assert results.get_by_text("辊道积压时间", exact=True).is_visible()
         page.screenshot(path=str(out / "dispatch-comparison.png"))
-        dialog.get_by_role("button", name="比较单线与双线分拣").click()
-        trial = dialog.get_by_role("table", name="单线与双线分拣对照")
-        trial.get_by_role("rowheader", name="双线自动").wait_for(timeout=90000)
-        expect(trial.get_by_role("row", name="双线自动", exact=False)).to_contain_text("10 / 10")
+        dialog.get_by_role("button", name="对照 JEPA 与固定节拍").click()
+        trial = dialog.get_by_role("table", name="移载结构与调速对照")
+        trial.get_by_role("rowheader", name="双线 · JEPA").wait_for(timeout=90000)
+        assert trial.get_by_role("rowheader").count() == 4
+        expect(trial.get_by_role("row", name="双线 · 固定节拍", exact=False)).to_contain_text("10 / 10")
+        expect(trial.get_by_role("row", name="双线 · JEPA", exact=False)).to_contain_text("10 / 10")
         page.screenshot(path=str(out / "sorting-comparison.png"))
-        checks.append("same-order trial compares both dedicated lines and the shared sorter")
+        checks.append("same-order trial compares both dedicated lines and the powered transfer cells")
         dialog.get_by_role("button", name="关闭对话框").click()
         checks.append("automatic dispatch switch, physical routes, same-snapshot 20-good acceptance")
         assert not page.locator(".webgl-error").count()
         page.get_by_role("button", name="单步运行", exact=True).click()
-        routing = page.get_by_role("combobox", name="RB-01 分拣去向")
+        routing = page.get_by_role("combobox", name="TR-01 分拣去向")
         expect(routing).to_have_value("")
-        routing.select_option("CNC-02")
+        routing.select_option("A-IN")
         routing.select_option("")
         page.get_by_role("button", name="下达并单步", exact=True).click()
         page.get_by_text("00:00:01", exact=True).first.wait_for()
@@ -327,16 +329,17 @@ def smoke():
             "button => { for (let i = 0; i < 72; i++) button.click(); }"
         )
         expect(page.locator(".terminal-head > code")).to_have_text("00:01:13", timeout=90000 if angle == "swiftshader" else 30000)
-        page.get_by_role("button", name="聚焦机器人 RB-01").click()
+        page.get_by_role("button", name="聚焦移载台 TR-01").click()
         page.locator(".sort-lanes summary").click()
         lane_table = page.get_by_role("table", name="分拣支线实况")
-        expect(lane_table.get_by_role("row", name="CNC-03", exact=False)).to_contain_text("1 件")
-        for station in ["RB-01", "CNC-02", "CNC-03"]:
+        expect(lane_table.get_by_role("row", name="B-IN", exact=False)).to_contain_text("1 件")
+        for station in ["TR-01", "A-IN", "B-IN"]:
             expect(page.locator(".tracks").get_by_text(station, exact=True)).to_be_visible()
         page.locator(".sort-lanes summary").click()
         checks.append("work-order routing selector, shared cell camera and completed per-lane counts")
         page.get_by_role("button", name="查看设备调速").click()
         rates = dialog.get_by_role("table", name="逐台设备调速")
+        expect(rates.get_by_role("rowheader", name="TR-01")).to_be_visible()
         expect(rates.get_by_role("rowheader", name="CV-01")).to_be_visible()
         expect(rates.get_by_role("rowheader", name="CV-02")).to_be_visible()
         expect(rates.get_by_role("rowheader", name="IN-01")).to_be_visible()
@@ -352,11 +355,11 @@ def smoke():
         )
         expect(page.locator(".terminal-head > code")).to_have_text("00:02:00", timeout=90000)
         page.locator(".sort-lanes summary").click()
-        for station in ["CNC-02", "CNC-03"]:
+        for station, count in [("A-IN", 3), ("B-IN", 2)]:
             row = lane_table.get_by_role("row", name=station, exact=False)
-            expect(row).to_contain_text("1 件")
-            expect(row).to_contain_text("运行 #")
-        page.screenshot(path=str(out / "shared-sorter.png"))
+            expect(row).to_contain_text(f"{count} 件")
+            expect(row).to_contain_text("加工 #")
+        page.screenshot(path=str(out / "transfer-cell.png"))
         page.locator(".sort-lanes summary").click()
         switch.click()
         page.get_by_role("button", name="查看工单与闭环").click()
@@ -417,7 +420,8 @@ def smoke():
             frame[k].startswith("data:image/png;base64,")
             for k in ["rgb", "depth", "semantic", "instance"]
         )
-        assert frame["classes"][-1] == "workpiece"
+        assert frame["semantic_schema"] == "factory-transfer-v2"
+        assert frame["classes"][-1] == "workpiece" and "transfer" in frame["classes"] and "robot" not in frame["classes"]
         assert len(frame["workpieces"]) == int(frame["observation"][0])
         assert len(frame["trays"]) == 6
         checks.append("four render channels and continuous workpiece IDs")
@@ -465,7 +469,7 @@ def smoke():
         )
         page.locator(".forecast-metrics summary").click()
         checks.append(
-            "four-horizon forecast table with 22 indicators and absent-equipment handling"
+            "four-horizon forecast table with 21 indicators and absent-equipment handling"
         )
         checks.extend(
             [
@@ -498,13 +502,13 @@ def smoke():
             button("放弃这次修改").click()
         picker.value.set_files(str(out.parent / "relay-assembly.aifactory"))
         page.wait_for_function(
-            "document.querySelector('.project-button')?.textContent.includes('双臂接力装配线')"
+            "document.querySelector('.project-button')?.textContent.includes('双段移载装配线')"
         )
-        page.wait_for_function("() => {const d = JSON.parse(localStorage.getItem('factory-studio-recovery-v1')); return d && !d.dirty && d.p.name.includes('双臂接力装配线')}")
+        page.wait_for_function("() => {const d = JSON.parse(localStorage.getItem('factory-studio-recovery-v1')); return d && !d.dirty && d.p.name.includes('双段移载装配线')}")
         button("运行未来推演").click()
         page.get_by_text("候选策略", exact=True).wait_for()
         checks.append(
-            "published dual-arm assembly project opens and forecasts through the editor"
+            "published transfer-table assembly project opens and forecasts through the editor"
         )
         page.locator(".project-button").click()
         with page.expect_file_chooser() as picker:
@@ -536,19 +540,20 @@ def smoke():
         discard = button("放弃这次修改")
         if discard.is_visible():
             discard.click()
-        expect(page.get_by_role("heading", level=1)).to_have_text("双来料分拣示范线")
+        expect(page.get_by_role("heading", level=1)).to_have_text("双来料移载示范线")
         button("单步运行").click()
-        destinations = page.get_by_role("combobox", name="RB-01 分拣去向")
+        destinations = page.get_by_role("combobox", name="TR-01 分拣去向")
         expect(destinations).to_have_count(2)
         expect(destinations.nth(0)).to_have_value("LANE-01")
         expect(destinations.nth(1)).to_have_value("LANE-02")
         button("下达并单步").click()
         expect(page.locator(".terminal-head > code")).to_have_text("00:00:01")
-        button("单步运行").evaluate("button => { for (let i = 0; i < 139; i++) button.click(); }")
-        expect(page.locator(".terminal-head > code")).to_have_text("00:02:20", timeout=90000)
+        button("单步运行").evaluate("button => { for (let i = 0; i < 94; i++) button.click(); }")
+        expect(page.locator(".terminal-head > code")).to_have_text("00:01:35", timeout=90000)
         page.locator(".sort-lanes summary").click()
         for lane in ["LANE-01", "LANE-02"]:
             expect(page.get_by_role("row", name=lane, exact=False)).to_contain_text(re.compile(r"[1-9]\d* 件"))
+        page.locator(".toast").wait_for(state="hidden")
         page.screenshot(path=str(out / "cross-line-sorting.png"))
         checks.append("two independent infeed and inspection lines open with distinct work-order destinations")
         browser.close()

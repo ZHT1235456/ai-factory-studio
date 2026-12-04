@@ -23,7 +23,7 @@ const bounds = (o: Object3D) => new Box3().setFromObject(o);
 test('两种 CNC 的真实门扇在全行程内受导轨支承，避开面板、工件和工作台', () => {
   for (const tended of [false, true]) {
     const d = device('cnc', 'CNC', 0, 0);
-    d.robotTended = tended;
+    d.finishBore = tended;
     if (tended) {
       d.width *= 0.82;
       d.height *= 1.14;
@@ -50,11 +50,8 @@ test('两种 CNC 的真实门扇在全行程内受导轨支承，避开面板、
       draw({
         progress: t,
         position: [0, 0],
-        joints: [],
-        aperture: 1,
         phase: '',
         hasCarrier: true,
-        fixtureClosed: 1,
       });
       model.updateMatrixWorld(true);
       const bed = bounds(table),
@@ -94,7 +91,7 @@ test('两种 CNC 的真实门扇在全行程内受导轨支承，避开面板、
       }
       if (i) assert.ok(Math.abs(cycle.doorClosed - last) < 0.05);
       last = cycle.doorClosed;
-      if (tended) {
+      if (tended && t>.3 && t<.85) {
         const datum = table.localToWorld(new Vector3(0, 0.215, 0));
         assert.ok(distance(stationPoint(d, t), [datum.x, datum.y + partHalfHeight, datum.z]) < 1e-6);
       }
@@ -150,8 +147,11 @@ test('关门中途停机可冻结半开位置，从快照恢复后才合门、�
 test('自建机床按实际工件和托盘校验门口尺寸，超宽托盘停在外侧工装', () => {
   const p = acceptanceLine().p,
     mill = p.devices.find((d) => d.id === 'CNC-02')!;
-  mill.width = 0.5;
-  delete mill.backFace; // This door test presents the whole carrier to the guarded opening.
+  const extra=.7*(1-.5/mill.width);
+  for(const [id,sign] of [['CV-LINK',1],['CV-02',-1]] as const) {
+    const belt=p.devices.find(d=>d.id===id)!; belt.width+=extra; belt.x+=sign*extra/2;
+  }
+  mill.width=.5;
   assert.equal(cncGuardObstruction(mill, true, false), undefined);
   assert.match(cncGuardObstruction(mill, true, true)!, /过窄/);
   assert.match(cncGuardObstruction({ ...mill, width: 3.2, height: 0.18 }, true, false)!, /净高/);

@@ -95,6 +95,7 @@ function reset(value: number) {
   view.updateMatrixWorld();
   return {
     project: p,
+    semantic_schema: 'factory-transfer-v2',
     classes: [...kinds, 'workpiece'],
     camera: view.matrixWorld.toArray(),
     projection: view.projectionMatrix.toArray(),
@@ -116,15 +117,15 @@ function frame() {
   for (const { d, g, animate } of parts) {
     const u = sim.state.units[d.id],
       motion = frameState.stations[d.id],
-      f = motion?.progress ?? 0,
-      q = motion?.joints ?? d.joints;
+      f = motion?.progress ?? 0;
+
     if (motion) {
       animate(motion);
       if (d.kind === 'agv') g.position.set(motion.position[0], 0, motion.position[1]);
     }
     g.updateMatrixWorld(true);
     poses.push(g.matrixWorld.toArray());
-    joints.push(d.kind === 'robot' ? q : [0, 0, 0, 0, 0, 0]);
+    joints.push([0, 0, 0, 0, 0, 0]);
     devices.push([
       kinds.indexOf(d.kind) / kinds.length,
       ...modes.map((m) => Number(m === u?.mode)),

@@ -91,7 +91,7 @@ test('旋转过的自建车体按实际滚动半径分解纵移、横移与斜�
       d.x + forward * Math.cos(yaw) + right * Math.sin(yaw),
       d.z - forward * Math.sin(yaw) + right * Math.cos(yaw),
     ];
-    move({ position, progress: 0, joints: [], phase: '', aperture: 1 });
+    move({ position, progress: 0, phase: '' });
     for (const [i, name] of wheels.entries())
       close(model.getObjectByName(name)!.rotation.z * radius, -forward + right * rightwardSigns[i]);
   }

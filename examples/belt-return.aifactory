@@ -27,15 +27,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
       "palletCount": 5
@@ -62,15 +53,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -96,15 +78,6 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -130,15 +103,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -164,15 +128,6 @@
       "quality": 0.978,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -198,15 +153,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -232,15 +178,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "转弯"
     },
@@ -266,15 +203,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "转弯"
     },
@@ -300,15 +228,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -334,15 +253,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "转弯"
     },
@@ -368,15 +278,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "转弯"
     }

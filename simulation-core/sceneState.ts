@@ -1,22 +1,19 @@
 import type { Device, Point, Project } from './project';
 import type { Layout } from './layout';
 import type { Part, Snapshot } from './engine';
-import { atArm, cellPose, keyOfPlan, restPose, selectedPlan, tip } from './armMotion';
+import { transferStroke } from './transferTable';
 import { atDistance } from './route';
 import { carrierPosition } from './carrier';
 import { beltPoint, followBelt, materialPoint, unitProgress as progress } from './materialFlow';
 import { feedCycle, feedDimensions, feedLocal, feedMode, feedWorld, type FeedPose } from './sourceFeed';
 import {
   between,
-  backFaceCell,
   carrierHeight,
   carrierSeat,
   clamp01,
   mix,
   partHalfHeight,
   raised,
-  ringGripHeight,
-  smooth,
   stationPoint,
   support,
   type XYZ,
@@ -25,13 +22,9 @@ import {
 export interface DevicePose {
   progress: number;
   position: Point;
-  joints: number[];
-  aperture: number;
   hasCarrier?: boolean;
   processPayload?: boolean;
-  fixtureClosed?: number;
-  turnAngle?: number;
-  turnClamp?: number;
+  chainLift?: number;
   feed?: FeedPose;
   phase: string;
 }
@@ -41,9 +34,6 @@ export interface VisiblePart {
   point: XYZ;
   finishMachined?: boolean;
   frontMachined?: boolean;
-  backMachined?: boolean;
-  angle?: number;
-  axisYaw?: number;
 }
 export interface SceneState {
   stations: Record<string, DevicePose>;
@@ -65,9 +55,6 @@ function partsOf(project: Project, layout: Layout, s: Snapshot) {
           point,
           finishMachined: part.finishMachined,
           frontMachined: part.frontMachined,
-          backMachined: part.backMachined,
-          angle: part.backUp ? Math.PI : 0,
-          axisYaw: part.turnYaw,
         },
         part,
         active,
@@ -99,30 +86,14 @@ export function sceneState(
             owner: alpha < 1 ? old.visible.owner : now.visible.owner,
             finishMachined: alpha < 1 ? old.visible.finishMachined : now.visible.finishMachined,
             frontMachined: alpha < 1 ? old.visible.frontMachined : now.visible.frontMachined,
-            backMachined: alpha < 1 ? old.visible.backMachined : now.visible.backMachined,
-            axisYaw: alpha < 1 ? old.visible.axisYaw : now.visible.axisYaw,
-            angle: alpha < 1 ? old.visible.angle : now.visible.angle,
             point: between(old.visible.point, now.visible.point, alpha),
           }
         : now.visible,
     );
   }
   for (const [id, old] of previous) if (!current.has(id) && alpha < 1) parts.set(id, old.visible);
-  const fixtures = new Map<string, { closed: number; carrier: boolean }>();
-  const sourceTrays = new Map<number, VisiblePart>();
-  const cellParts = new Map<number, Pick<VisiblePart, 'point' | 'angle' | 'axisYaw'>>();
-  const turning = new Map<string, { angle: number; clamp: number }>();
   const snapshotItems = alpha < 1 ? previous : current;
-  const parked = new Map<number, VisiblePart>();
-  for (const { part } of snapshotItems.values()) {
-    if (!part.tray || !part.parkedAt) continue;
-    const station = project.devices.find((d) => d.id === part.parkedAt)!;
-    parked.set(part.tray, {
-      id: part.tray,
-      owner: station.id,
-      point: raised(backFaceCell(station).dock, -partHalfHeight),
-    });
-  }
+  const sourceTrays = new Map<number, VisiblePart>();
   for (const d of project.devices) {
     const u = after.units[d.id],
       v = before.units[d.id] ?? u;
@@ -136,8 +107,6 @@ export function sceneState(
     const pose: DevicePose = {
       progress: f,
       position: [d.x, d.z],
-      joints: d.kind === 'robot' ? restPose(d) : d.joints,
-      aperture: 1,
       phase: '',
     };
     stations[d.id] = pose;
@@ -196,8 +165,7 @@ export function sceneState(
     if (d.kind === 'cnc' || d.kind === 'assembly') {
       const held = alpha < 1 ? v : u;
       const payload = held.active ?? held.queue[0];
-      if (d.robotTended) pose.fixtureClosed = payload ? 1 : 0;
-      pose.hasCarrier = !!payload?.tray && !payload.parkedAt;
+      pose.hasCarrier = !!payload?.tray;
       pose.processPayload =
         !!payload && payload.id > 0 && (!payload.reworkStation || payload.reworkStation === d.id);
     }
@@ -209,58 +177,15 @@ export function sceneState(
       else
         pose.position = [mix(v.position[0], u.position[0], alpha), mix(v.position[1], u.position[1], alpha)];
     }
-    if (d.kind === 'robot') {
-      const j = u.job ?? v.job;
-      if (j) {
-        const plan = selectedPlan(layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant);
-        if (plan) {
-          const start = v.job?.partId === j.partId && v.job.from === j.from ? v.job.elapsed : 0;
-          const end = u.job?.elapsed ?? (start < plan.gripAt ? 0 : plan.duration);
-          const t = mix(start, end, alpha),
-            arm = atArm(plan, t);
-          pose.joints = arm.joints;
-          pose.aperture = arm.aperture;
-          pose.phase = u.job?.retreat || v.job?.retreat ? '退出取件区' : arm.label;
-          const item = (current.get(j.partId) ?? previous.get(j.partId))?.part;
-          const handling = plan.cell && cellPose(plan, t);
-          pose.hasCarrier = handling ? handling.carrier : !!item?.tray;
-          if (plan.fixtureAt && plan.task) {
-            const [start, end] = plan.fixtureAt;
-            const closed = smooth((t - start) / (end - start));
-            fixtures.set(plan.task === 'load' ? plan.to : plan.from, {
-              closed: plan.task === 'load' ? closed : 1 - closed,
-              carrier: plan.cell ? false : pose.hasCarrier,
-            });
-          }
-          const part = parts.get(j.partId);
-          if (part && t >= plan.gripAt && t <= plan.releaseAt) {
-            const tcp = tip(d, arm.joints);
-            part.point = tcp;
-            if (plan.cell && handling) {
-              const cell = plan.cell,
-                station = plan.task === 'load' ? j.to : j.from;
-              const point = handling.atNest
-                ? cell.pivot
-                : handling.atDock
-                  ? raised(cell.dock, carrierSeat)
-                  : raised(tcp, handling.carrier ? carrierSeat : -ringGripHeight);
-              const axisYaw = cell.nest
-                ? (project.devices.find((x) => x.id === station)!.yaw * Math.PI) / 180
-                : item?.turnYaw;
-              cellParts.set(j.partId, { point, angle: handling.angle, axisYaw });
-              if (handling.atNest || handling.atDock) part.owner = station;
-              if (item?.tray && cell.dockTimes) {
-                const docked = plan.task === 'load' ? t >= cell.dockTimes[0] : t <= cell.dockTimes[2];
-                parked.set(item.tray, {
-                  id: item.tray,
-                  owner: docked ? station : d.id,
-                  point: raised(docked ? cell.dock : tcp, -partHalfHeight),
-                });
-              }
-            }
-          }
-          if (plan.cell?.nest) turning.set(j.to, { angle: handling!.rotor, clamp: handling!.clamp });
-        }
+    if (d.kind === 'transfer') {
+      const owner = v.active ? v : u,
+        part = owner.active;
+      if (part?.entry && owner.exit) {
+        const stroke = transferStroke(d, part.entry, owner.exit, f);
+        pose.chainLift = stroke.raised;
+        pose.phase = stroke.label;
+        if (parts.has(part.id) && (same || alpha < 1 || u.active?.id === part.id))
+          parts.get(part.id)!.point = stroke.point;
       }
     } else if (d.kind === 'conveyor') {
       let head: Part | undefined,
@@ -283,14 +208,6 @@ export function sceneState(
     } else if (same && (!pose.feed || pose.feed.mode === 'pass')) {
       parts.get(u.active!.id)!.point = materialPoint(d, u, u.active!, f, layout);
     }
-  }
-  for (const [id, fixture] of fixtures) {
-    stations[id].fixtureClosed = fixture.closed;
-    stations[id].hasCarrier = fixture.carrier;
-  }
-  for (const [id, turn] of turning) {
-    stations[id].turnAngle = turn.angle;
-    stations[id].turnClamp = turn.clamp;
   }
   // Tray identity survives unloading, reloading and stacking in the source magazine.
   const trayPositions = (items: ReturnType<typeof partsOf>) => {
@@ -315,16 +232,14 @@ export function sceneState(
       trays.set(id, { id, owner: alpha < 1 ? prior.pose.owner : item.pose.owner, point });
     }
     for (const [id, tray] of sourceTrays) trays.set(id, tray);
-    for (const [id, tray] of parked) trays.set(id, tray);
     for (const [id, part] of parts) {
       if (id < 0) parts.delete(id);
       else {
         const item = (snapshotItems.get(id) ?? current.get(id))?.part;
-        if (item?.tray && !item.parkedAt) part.point = raised(part.point, carrierSeat);
+        if (item?.tray) part.point = raised(part.point, carrierSeat);
       }
     }
   }
-  for (const [id, pose] of cellParts) Object.assign(parts.get(id)!, pose);
   return { stations, parts, trays };
 }
 export const trayInstanceLabel = (id: number) => 0xf00000 + id;

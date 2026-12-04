@@ -48,22 +48,7 @@ export function local(d: Device, xyz: XYZ): XYZ {
   return [(x * Math.cos(r) - z * Math.sin(r)) / sx, xyz[1] / sy, (x * Math.sin(r) + z * Math.cos(r)) / sz];
 }
 export const deckHeight = 0.875;
-// The pallet dock and rotary trunnion are mounted to the front apron of the second machine.
-export const palletDock = [-1.70, deckHeight, 1.84] satisfies XYZ;
-export const flipPivot = [-1.15, 1.05, 1.68] satisfies XYZ;
-export const ringGripHeight = 0.036; // Above the carrier rim, on the exposed outside diameter.
 export const raised = ([x, y, z]: XYZ, height: number): XYZ => [x, y + height, z];
-export function backFaceCell(d: Device) {
-  return { dock: raised(world(d, palletDock), partHalfHeight), pivot: world(d, flipPivot) };
-}
-export function flipObstruction(d: Device) {
-  const [sx, sy, sz] = scales(d);
-  if (Math.abs(flipPivot[0]-palletDock[0])*sx < 0.495 && Math.abs(flipPivot[2]-palletDock[2])*sz < 0.355)
-    return '翻面座与托盘停靠座重叠';
-  if ((Math.abs(flipPivot[0])-0.56)*sx < 0.29 || (flipPivot[2]-1.095)*sz < 0.16 ||
-    (palletDock[2]-1.095)*sz < 0.195 || flipPivot[1]*sy < 0.25)
-    return '翻面机构与机罩或移动工作台的净空不足';
-}
 export const blankPitch = 0.244;
 export const shuttleClearance = 0.018;
 export function feedDimensions(d: Device) {
@@ -153,6 +138,8 @@ export function conveyorPoint(
 // All support surfaces are expressed in the original model's local metres.
 function surface(d: Device, t: number): XYZ {
   switch (d.kind) {
+    case 'transfer':
+      return [(t - 0.5) * 1.4, deckHeight, 0];
     case 'conveyor':
       return conveyorSurface(d, t);
     case 'cnc':
@@ -184,8 +171,8 @@ export function support(d: Device, t: number, origin?: Point): XYZ {
 }
 export function stationPoint(d: Device, t: number, entry?: XYZ, stops: WorkStops = {}): XYZ {
   t = clamp01(t);
-  const start = d.robotTended ? 0.5 : (stops.inlet ?? 0);
-  const end = d.robotTended ? 0.5 : (stops.outlet ?? 1);
+  const start = stops.inlet ?? 0;
+  const end = stops.outlet ?? 1;
   const inlet = support(d, start),
     outlet = support(d, end);
   if (t < 0.12 && entry) return between(entry, inlet, smooth(t / 0.12));
@@ -304,8 +291,6 @@ export function envelopes(d: Device): Box2[] {
       return [-1, 1].map((k) => box(d, k * (s[3] / 2 - 0.13), 0, 0.24, s[4], s[5]));
     case 'agv':
       return [box(d, 0, 0, 1.5, 0.9, 0.875)];
-    case 'robot':
-      return [box(d, 0, 0, 0.79, 0.75, 0.46)];
     case 'source': {
       const h = feedDimensions(d),
         [sx, sy, sz] = scales(d);
@@ -327,15 +312,6 @@ export function envelopes(d: Device): Box2[] {
     }
     case 'cnc': {
       const body = [box(d, 0, 0, 3.16, 2.19, 2.6), box(d, 0, 1.42, 1.4, 0.9, deckHeight)];
-      if (d.backFace) {
-        const [sx, sy, sz] = scales(d);
-        const [x, y, z] = flipPivot;
-        body.push(box(d, palletDock[0], palletDock[2], 0.41 / sx, 0.39 / sz, deckHeight));
-        body.push(box(d, x, z, 0.58 / sx, 0.32 / sz, y - 0.14 / sy));
-        for (const sign of [-1, 1])
-          body.push(box(d, x + (sign * 0.253) / sx, z, 0.072 / sx, 0.13 / sz, y + 0.035 / sy));
-        body.push(box(d, x - 0.322 / sx, z, 0.068 / sx, 0.09 / sz, y + 0.045 / sy, y - 0.045 / sy));
-      }
       return body;
     }
     case 'warehouse':
@@ -373,59 +349,4 @@ export function inside(b: Box2, p: XYZ, radius: number) {
     Math.abs(c * dx - s * dz) < b.hx + radius &&
     Math.abs(s * dx + c * dz) < b.hz + radius
   );
-}
-
-// Robot access excludes the open volume above a work surface, while keeping housings, portals and side rails.
-export function armEnvelopes(d: Device): Box2[] {
-  const body = envelopes(d),
-    [, sy, sz] = scales(d);
-  if (d.kind === 'conveyor') {
-    if (d.section === '转弯')
-      return Array.from({ length: 24 }, (_, i) => [
-        bendBox(d, i, 24, 2 - 0.43, 2 + 0.43, deckHeight),
-        ...[-1, 1].map((side) =>
-          bendBox(d, i, 24, 2 + side * 0.46 - 0.019, 2 + side * 0.46 + 0.019, deckHeight + 0.094),
-        ),
-      ]).flat();
-    return Array.from({ length: 12 }, (_, i) => {
-      const a = support(d, i / 12),
-        b = support(d, (i + 1) / 12);
-      const deck = {
-        x: (a[0] + b[0]) / 2,
-        z: (a[2] + b[2]) / 2,
-        hx: Math.hypot(a[0] - b[0], a[2] - b[2]) / 2,
-        hz: 0.43 * sz,
-        yaw: Math.atan2(a[2] - b[2], b[0] - a[0]),
-        base: 0,
-        top: Math.min(a[1], b[1]) - partHalfHeight,
-      };
-      const rails = [-1, 1].map((side) => ({
-        ...deck,
-        x: deck.x + side * Math.sin(deck.yaw) * 0.46 * sz,
-        z: deck.z + side * Math.cos(deck.yaw) * 0.46 * sz,
-        hz: 0.019 * sz,
-        top: Math.max(a[1], b[1]) - partHalfHeight + 0.094 * sy,
-      }));
-      return [deck, ...rails];
-    }).flat();
-  }
-  if (d.kind === 'sink') return [{ ...body[0], top: deckHeight * sy }, box(d, 0, -0.54, 1.8, 0.45, 0.87)];
-  if (d.kind === 'inspection')
-    return [
-      { ...body[0], top: deckHeight * sy },
-      box(d, 0, 0, 1.58, 1.22, 1.925, 1.77),
-      ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(d, 0.61 * a, 0.46 * b, 0.07, 0.07, 1.85))),
-      box(d, 0, 0, 0.27, 0.27, 1.7, 1.38),
-    ];
-  if (d.kind === 'assembly')
-    return [
-      { ...body[0], top: assemblyDeck * sy },
-      ...[-0.5, 0.5].map((x) => box(d, x, -0.39, 0.1, 0.1, 1.83, assemblyDeck)),
-      box(d, 0, -0.06, 1.1, 0.86, 1.83, 1.7),
-      box(d, 0, assemblyLane, 0.19, 0.19, 1.72, assemblyDeck + 0.12),
-      box(d, -0.69, -0.23, 0.32, 0.32, 1.22, assemblyDeck),
-      box(d, 0.69, -0.22, 0.27, 0.2, 1.51, assemblyDeck),
-    ];
-  if (d.kind === 'stacker') return [box(d, 0, -0.2, 0.55, 0.28, 3.2), box(d, 0, 0.65, 1.2, 0.46, 0.875)];
-  return body;
 }

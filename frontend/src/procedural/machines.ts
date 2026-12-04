@@ -1,6 +1,5 @@
 import { rollerDeck } from './logistics';
 import { cncGuard } from './cncGuard';
-import { flipFixture } from './flipFixture';
 import { assemblyDeck, assemblyLane, cncLane, scales } from '../../../simulation-core/geometry';
 import * as T from 'three';
 import {
@@ -26,8 +25,7 @@ import {
 import type { Device } from '../../../simulation-core/project';
 export function cnc(g: T.Group, m: Mat, d: Device) {
   feet(g, 2.75, 1.83);
-  if (d.backFace) flipFixture(g, d);
-  if (!d.robotTended) rollerDeck(g, 1.4, 1.68, 0.875, 0.48, 0.085);
+  rollerDeck(g, 1.4, 1.68, 0.875, 0.48, 0.085);
   for (const x of [-0.52, 0.52])
     for (const [start, end] of [
       [0.19, 0.913],
@@ -46,37 +44,25 @@ export function cnc(g: T.Group, m: Mat, d: Device) {
   const table = group(g, 'table', 0, 0.66, cncLane);
   box(table, silver, 0, 0.01, 0, 1.12, 0.11, 0.72);
   for (let i = -2; i <= 2; i++) box(table, ink, 0, 0.072, i * 0.13, 1.08, 0.009, 0.018);
-  if (d.robotTended) {
-    for (const sign of [-1, 1]) {
-      const jaw = group(table, 'fixtureJaw' + sign, sign * 0.235, 0, 0);
-      box(jaw, steel, 0, 0.146, 0, 0.09, 0.14, 0.28, true);
-      box(jaw, teal, 0, 0.229, 0, 0.074, 0.018, 0.13);
-    }
-  } else for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
+  for (const x of [-0.28, 0.28]) box(table, steel, x, 0.14, 0, 0.16, 0.15, 0.49, true);
   cyl(table, steel, 0, 0.15, 0, 0.34, 0.13);
-  const spindle = group(
-    g,
-    'spindle',
-    0,
-    1.87,
-    d.backFace || d.frontFace ? 0.02 : d.robotTended ? -0.046 : -0.08,
-  );
+  const spindle = group(g, 'spindle', 0, 1.87, d.finishBore || d.frontFace ? 0.02 : -0.08);
   box(spindle, ivory, 0, 0.04, 0, 0.57, 0.48, 0.54, true);
   cyl(spindle, steel, 0, -0.23, 0, 0.26, 0.23);
   const rotor = group(spindle, 'spindleRotor');
   cyl(rotor, ink, 0, -0.37, 0, 0.15, 0.12);
-  if (d.backFace || d.frontFace) {
+  if (d.finishBore || d.frontFace) {
     const [sx, sy, sz] = scales(d);
     const cutter = group(rotor, 'ringCutter', 0, -0.55, 0);
     cutter.scale.set(1 / sx, 1 / sy, 1 / sz);
     cyl(cutter, silver, 0, 0.072, 0, 0.056, 0.144);
-    if (d.backFace) mesh(cutter, new T.CylinderGeometry(0.051, 0.019, 0.032, 32), steel, 0, 0.016, 0);
+    if (d.finishBore) mesh(cutter, new T.CylinderGeometry(0.051, 0.019, 0.032, 32), steel, 0, 0.016, 0);
     else cyl(cutter, steel, 0, 0.015, 0, 0.146, 0.03);
   } else cyl(rotor, silver, 0, -0.48, 0, 0.065, 0.14);
   cncGuard(g, m);
   panel(g, 1.18, 1.4, 1.13, 0.55);
   plate(g, d.id, -1.17, 1.89, 1.102, 0.58, 0.13);
-  if (d.backFace) plate(g, d.name, 0, 2.23, 0.861, 1.18, 0.132);
+  if (d.finishBore) plate(g, d.name, 0, 2.23, 0.861, 1.18, 0.132);
   for (let i = 0; i < 9; i++) box(g, ink, -1.2, 0.76 + i * 0.055, 1.099, 0.43, 0.02, 0.018);
   // Hinged service hatch and stamped ventilation slots on the exposed side.
   box(g, silver, 1.556, 1.34, -0.1, 0.018, 1.37, 1.69, true);

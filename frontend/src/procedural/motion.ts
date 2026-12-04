@@ -1,7 +1,5 @@
 import * as T from 'three';
 import type { Device } from '../../../simulation-core/project';
-import { axes } from '../../../simulation-core/kinematics';
-import { jawPosition, padTop, toolMount } from '../../../simulation-core/gripper';
 import { guardLeafCenter } from './cncGuard';
 import { bindMecanum } from './mecanum';
 import { blankGeometry, blankSteel } from './blank';
@@ -29,15 +27,8 @@ export function bindMotion(model: T.Object3D, d: Device) {
   const node = (s: string) => model.getObjectByName(s);
   const drive = d.kind === 'agv' ? bindMecanum(model, d) : undefined;
   const feeder = d.kind === 'source' ? bindSource(model, d) : undefined;
-  const joints = d.kind === 'robot' ? axes.map((_, i) => node('joint' + i)) : [];
-  const tool = node('parallelGripper'),
-    turnRotor = node('turnRotor'),
-    turnJaws = [node('turnJaw-1'), node('turnJaw1')],
-    palm = node('gripperPalm'),
-    fingers = [node('finger-1'), node('finger1')],
-    shanks = [node('shank-1'), node('shank1')],
-    clamps = [node('fixtureJaw-1'), node('fixtureJaw1')],
-    leftDoor = node('guardLeaf-1'),
+  const chains = node('liftChains');
+  const leftDoor = node('guardLeaf-1'),
     rightDoor = node('guardLeaf1'),
     spindle = node('spindle'),
     rotor = node('spindleRotor'),
@@ -48,35 +39,8 @@ export function bindMotion(model: T.Object3D, d: Device) {
   return (p: DevicePose) => {
     drive?.(p.position);
     if (feeder && p.feed) feeder(p.feed);
-    if (turnRotor) {
-      turnRotor.rotation.x = p.turnAngle ?? 0;
-      for (let i = 0; i < 2; i++)
-        turnJaws[i]!.position.x = (i ? 1 : -1) * (partRadius + (1 - (p.turnClamp ?? 0)) * 0.062);
-    }
-    for (let i = 0; i < joints.length; i++)
-      if (joints[i]) joints[i]!.rotation[axes[i]] = T.MathUtils.degToRad(p.joints[i]);
-    if (tool && palm) {
-      const mount = toolMount(d, p.joints);
-      tool.matrixAutoUpdate = false;
-      tool.matrix.copy(mount.matrix);
-      tool.matrixWorldNeedsUpdate = true;
-      const thickness = Math.min(0.068, -mount.back * 0.4);
-      palm.position.y = mount.back + thickness / 2;
-      palm.scale.y = thickness;
-      const shankStart = mount.back + thickness * 0.8;
-      const jaw = jawPosition(!!p.hasCarrier, p.aperture, mount.maxOpening);
-      for (let i = 0; i < 2; i++) {
-        fingers[i]!.position.x = (i === 0 ? -1 : 1) * jaw;
-        shanks[i]!.position.y = (shankStart + padTop + 0.005) / 2;
-        shanks[i]!.scale.y = padTop + 0.005 - shankStart;
-      }
-    }
+    if (chains) chains.position.y = (p.chainLift ?? 0) * 0.046;
     if (table) {
-      if (d.robotTended) {
-        const jaw =
-          (p.hasCarrier ? 0.13 : partRadius) / scales(d)[0] + 0.037 + (1 - (p.fixtureClosed ?? 0)) * 0.075;
-        for (let i = 0; i < 2; i++) if (clamps[i]) clamps[i]!.position.x = (i ? 1 : -1) * jaw;
-      }
       const cycle = cncCycle(p.progress);
       table.position.z = 0.02 + (cncLane - 0.02) * cycle.shuttle;
       table.position.y = 0.85 - 0.19 * cycle.shuttle;
@@ -86,7 +50,7 @@ export function bindMotion(model: T.Object3D, d: Device) {
       }
       const cut = p.processPayload === false ? 0 : cycle.cut;
       if (spindle) {
-        const depth = d.backFace ? 0.027 : d.robotTended ? 0.004 : 0.008;
+        const depth = d.finishBore ? 0.027 : 0.008;
         const face = 1.065 + (2 * partHalfHeight + (p.hasCarrier ? carrierSeat : 0) - depth) / scales(d)[1];
         const plunge = Math.max(0, 1.87 - 0.55 - face);
         spindle.position.y = 1.87 - plunge * Math.sin(Math.PI * cut) ** 2;
@@ -108,7 +72,6 @@ export function bindMotion(model: T.Object3D, d: Device) {
 export function workpieceLayer() {
   const group = new T.Group(),
     profiles = [blankGeometry(), blankGeometry(true), blankGeometry(false, true), blankGeometry(true, true)];
-  const finished = new T.MeshStandardMaterial({ color: '#c5dcdf', roughness: 0.19, metalness: 0.82 });
   const meshes = new Map<number, T.Mesh>();
   const carrierProfile = [
     [0.015, 0],
@@ -146,9 +109,6 @@ export function workpieceLayer() {
       point,
       finishMachined,
       frontMachined,
-      backMachined,
-      angle,
-      axisYaw,
     } of parts.values()) {
       let m = meshes.get(id);
       if (!m) {
@@ -161,10 +121,8 @@ export function workpieceLayer() {
         meshes.set(id, m);
       }
       m.userData.owner = owner;
-      m.geometry = profiles[Number(!!frontMachined) + 2 * Number(!!backMachined)];
-      m.material = finishMachined && !backMachined ? finished : blankSteel;
-      const yaw = axisYaw ?? 0;
-      m.quaternion.setFromAxisAngle(new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), angle ?? 0);
+      m.geometry = profiles[Number(!!frontMachined) + 2 * Number(!!finishMachined)];
+      m.material = blankSteel;
       m.position.set(...point);
     }
     if (trays)
@@ -188,7 +146,6 @@ export function workpieceLayer() {
     update,
     dispose() {
       profiles.forEach((geo) => geo.dispose());
-      finished.dispose();
       trayGeo.dispose();
       trayMat.dispose();
       group.clear();

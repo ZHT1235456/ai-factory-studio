@@ -220,7 +220,7 @@ export default function App() {
               <div className="live-model-title">
                 <strong>
                   <BrainCircuit size={18} />
-                  世界模型
+                  JEPA 世界模型
                 </strong>
                 <small>
                   {!s.sim

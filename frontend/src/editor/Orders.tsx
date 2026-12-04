@@ -138,16 +138,16 @@ export function Orders() {
                   </label>
                 ))}
               </div>
-              {cells.map(({ robot, lanes }) => (
-                <label className="order-routing" key={robot.id}>
-                  {robot.id} 分拣去向
+              {cells.map(({ station, lanes }) => (
+                <label className="order-routing" key={station.id}>
+                  {station.id} 分拣去向
                   <select
-                    aria-label={robot.id + ' 分拣去向'}
-                    value={o.sortDestinations?.[robot.id] ?? ''}
+                    aria-label={station.id + ' 分拣去向'}
+                    value={o.sortDestinations?.[station.id] ?? ''}
                     onChange={(e) => {
                       const next = { ...o.sortDestinations };
-                      if (e.target.value) next[robot.id] = e.target.value;
-                      else delete next[robot.id];
+                      if (e.target.value) next[station.id] = e.target.value;
+                      else delete next[station.id];
                       update(key, { sortDestinations: Object.keys(next).length ? next : undefined });
                     }}
                   >

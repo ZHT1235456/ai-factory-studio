@@ -10,11 +10,11 @@ export const driveLabel: Partial<Record<Device['kind'], string>> = {
   assembly: '装配节拍',
   stacker: '堆垛速度',
   agv: '运输速度',
-  robot: '轨迹速度',
+  transfer: '移载节拍',
 };
 
 export function stationRate(d: Device, rates?: StationRates) {
   const value = rates?.[d.id];
   if (!driveLabel[d.kind] || value === undefined || !Number.isFinite(value)) return 1;
-  return Math.min(d.kind === 'robot' ? 1 : 1.25, Math.max(d.kind === 'source' ? 0 : 0.6, value));
+  return Math.min(1.25, Math.max(d.kind === 'source' ? 0 : 0.6, value));
 }

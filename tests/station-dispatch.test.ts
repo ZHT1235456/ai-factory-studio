@@ -1,3 +1,4 @@
+import { sortingDemo } from '../simulation-core/project';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import weights from '../experiments/circulation-v4-cpu/weights.json';
@@ -43,8 +44,8 @@ test('两段辊道可在同一秒分别调速，跨窗只改变位移增量', ()
   f.check();
 });
 
-test('暂缓新料时，已领料的工件仍能交付，空盘回仓，低速关节逐次完成抓取与释放', () => {
-  const f = acceptanceLine(),
+test('暂缓新料时，已领料的工件仍能交付，空盘回仓，低速移载台逐件交接', () => {
+  const f = acceptanceLine(sortingDemo()),
     s = f.state;
   for (let t = 0; t < 20; t++) f.tick(defaultAction, { 'IN-01': 0 });
   assert.equal(s.created, 0);
@@ -53,14 +54,13 @@ test('暂缓新料时，已领料的工件仍能交付，空盘回仓，低速�
   assert.equal(s.created, 1);
   let fractional = false;
   for (let t = 0; t < 400 && !(s.good && s.trayPools!['IN-01'].length === 6); t++) {
-    f.tick(defaultAction, { 'IN-01': 0, 'RB-01': 0.65, 'AGV-RT': 1.25 });
-    const j = s.units['RB-01'].job;
-    if (j && !Number.isInteger(j.elapsed)) fractional = true;
+    f.tick(defaultAction, { 'IN-01': 0, 'TR-01': 0.65, 'AGV-RT': 1.25 });
+    if (!Number.isInteger(s.units['TR-01'].remaining)) fractional=true;
     f.check();
   }
   assert.ok(fractional);
   assert.deepEqual(
-    [s.created, s.good, s.units['RB-01'].loads, s.units['RB-01'].unloads, s.trayPools!['IN-01'].length],
+    [s.created, s.good, s.units['TR-01'].completed, s.units['TR-02'].completed, s.trayPools!['IN-01'].length],
     [1, 1, 1, 1, 6],
   );
   f.tick();

@@ -99,24 +99,24 @@ def verify(exe, online):
                 assert live.locator(".live-total strong").inner_text().strip() != "— 件"
                 checks["native_main_forecast"] = True
                 expect(page.locator(".project-button")).to_contain_text("精密加工示范线")
-                cell = page.get_by_role("button", name="聚焦机器人 RB-01")
+                cell = page.get_by_role("button", name="聚焦移载台 TR-01")
                 cell.click()
-                expect(page.locator(".identity strong")).to_have_text("共享分拣机器人")
+                expect(page.locator(".identity strong")).to_have_text("顶升链分流台")
                 page.locator(".sort-lanes summary").click()
                 expect(page.get_by_role("table", name="分拣支线实况")).to_contain_text("CNC-03")
                 page.locator(".sort-lanes summary").click()
-                checks["native_shared_sorter"] = True
+                checks["native_transfer_table"] = True
                 page.get_by_role("button", name="人工停机", exact=True).click()
-                expect(cell).to_contain_text("机械臂停机")
+                expect(cell).to_contain_text("移载台停机")
                 page.get_by_role("button", name="恢复设备", exact=True).click()
                 expect(cell).to_contain_text("等待来料")
-                checks["native_tending_cell_stop_and_resume"] = True
+                checks["native_transfer_table_stop_and_resume"] = True
                 table = page.get_by_label("全部生产预测")
                 assert not table.is_visible()
                 page.locator(".side .forecast-metrics summary").click()
                 assert (
                     table.is_visible()
-                    and table.locator("tbody tr:has(td)").count() == 26
+                    and table.locator("tbody tr:has(td)").count() == 25
                 )
                 checks["native_forecast_details"] = True
                 page.locator(".side .forecast-metrics summary").click()

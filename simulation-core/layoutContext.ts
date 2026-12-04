@@ -16,7 +16,7 @@ const kinds = [
   'assembly',
   'injection',
   'stacker',
-] satisfies Kind[];
+] as const;
 const perKind = ['count', 'cycle_s', 'capacity', 'kw'];
 const geometry = [
   'forks',
@@ -53,18 +53,14 @@ const mean = (v: number[]) => sum(v) / Math.max(1, v.length);
 export function layoutContext(p: Project, layout: Layout): number[] {
   const nodes = p.devices.filter(productive),
     byId = new Map(nodes.map((d) => [d.id, d]));
-  const groups = kinds.map((k) => nodes.filter((d) => d.kind === k));
+  // Keep the released checkpoint's layout schema. Horizontal transfers are powered transport.
+  const featureKind = (d: { kind: Kind }) => (d.kind === 'transfer' ? 'conveyor' : d.kind);
+  const groups = kinds.map((k) => nodes.filter((d) => featureKind(d) === k));
   const adjacency = Array<number>(kinds.length * kinds.length).fill(0);
   const kin = new Map<string, number>(kinds.map((k, i) => [k, i]));
   const incoming = new Map<string, number>(),
     outgoing = new Map<string, number>();
   const valid = new Set(Object.keys(layout.edges));
-  const plans = Object.values(layout.plans);
-  for (const [key, plan] of Object.entries(layout.plans)) {
-    const [arm] = JSON.parse(key) as [string, string, string];
-    valid.add(edgeKey(plan.from, arm));
-    valid.add(edgeKey(arm, plan.to));
-  }
   const paths = new Map<string, string[]>();
   let directGap = 0,
     heightGap = 0,
@@ -74,7 +70,7 @@ export function layoutContext(p: Project, layout: Layout): number[] {
       to = byId.get(b);
     if (!from || !to) continue;
     requested++;
-    adjacency[kin.get(from.kind)! * kinds.length + kin.get(to.kind)!]++;
+    adjacency[kin.get(featureKind(from))! * kinds.length + kin.get(featureKind(to))!]++;
     outgoing.set(a, (outgoing.get(a) ?? 0) + 1);
     incoming.set(b, (incoming.get(b) ?? 0) + 1);
     if (valid.has(edgeKey(a, b))) {
@@ -82,9 +78,10 @@ export function layoutContext(p: Project, layout: Layout): number[] {
       links.push(b);
       paths.set(a, links);
     }
-    if (![from.kind, to.kind].some((k) => k === 'robot' || k === 'agv')) {
-      const left = support(from, 1),
-        right = support(to, 0);
+    if (![from.kind, to.kind].some((k) => k === 'agv')) {
+      const edge = layout.edges[edgeKey(a, b)];
+      const left = edge?.exit ?? support(from, 1),
+        right = edge?.entry ?? support(to, 0);
       directGap = Math.max(directGap, Math.hypot(left[0] - right[0], left[2] - right[2]));
       heightGap = Math.max(heightGap, Math.abs(left[1] - right[1]));
     }
@@ -119,15 +116,15 @@ export function layoutContext(p: Project, layout: Layout): number[] {
     mean(nodes.filter((d) => d.kind === 'sink' && depths.has(d.id)).map((d) => depths.get(d.id)!)),
     extent(nodes.map((d) => d.x)),
     extent(nodes.map((d) => d.z)),
-    mean(nodes.filter((d) => d.kind !== 'robot').map((d) => support(d, 0.5)[1])),
+    mean(nodes.map((d) => support(d, 0.5)[1])),
     directGap,
     heightGap,
     sum(
       belts.map((d) => distance(support(d, 0), support(d, 0.5)) + distance(support(d, 0.5), support(d, 1))),
     ),
-    plans.length,
-    mean(plans.map((p) => p.duration)),
-    mean(plans.map((p) => distance(p.pick, p.place))),
+    0,
+    0,
+    0, // Historical arm geometry channels.
     sum(carts.map(length)),
     mean(carts.map((r) => r[0][0])),
     mean(carts.map((r) => r[0][1])),

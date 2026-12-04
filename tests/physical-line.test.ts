@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Factory } from '../simulation-core/engine';
 import { demo, device, parseProject, type Project } from '../simulation-core/project';
-import { atArm, keyOfPlan, tip } from '../simulation-core/armMotion';
 import { distance, support } from '../simulation-core/geometry';
 import { sceneState } from '../simulation-core/sceneState';
 import { compileLayout, edgeKey } from '../simulation-core/layout';
@@ -10,9 +9,10 @@ import { port, snapInput } from '../simulation-core/ports';
 
 function smallLine(): Project {
   const p = demo();
-  p.name = '自建机械臂输送线';
+  p.name = '自建辊道移载线';
   p.order = 12;
-  const r = p.devices.find((d) => d.kind === 'robot')!;
+  const r = device('transfer','TR',-0.7,-0.75);
+  r.width=2.2; r.depth=.75;
   p.devices = [
     device('source', 'in', -6.9, -0.75),
     device('conveyor', 'belt', -3.8, -0.75),
@@ -27,7 +27,7 @@ function smallLine(): Project {
   for (const d of p.devices) d.failure = 0;
   return p;
 }
-test('默认产线在正反设备列表顺序都能贯穿两道加工和完整取放', () => {
+test('默认产线在正反设备列表顺序都能贯穿两道加工和连续交接', () => {
   for (const reverse of [false, true]) {
     const p = demo();
     if (reverse) p.devices.reverse();
@@ -47,7 +47,7 @@ test('默认产线在正反设备列表顺序都能贯穿两道加工和完整�
       'IN-01',
       'CV-01',
       'CNC-01',
-      'RB-01',
+      'CV-LINK',
       'CNC-02',
       'CV-02',
       'QC-01',
@@ -57,58 +57,6 @@ test('默认产线在正反设备列表顺序都能贯穿两道加工和完整�
     ])
       assert.ok(visited.has(id), id);
   }
-});
-test('同一工件在夹紧前留在带尾，夹持时跟随工具中心，放件后留在下游', () => {
-  const p = smallLine(),
-    f = new Factory(p),
-    arm = p.devices.find((d) => d.kind === 'robot')!;
-  const plan = f.layout.plans[keyOfPlan(arm.id, 'belt', 'out')];
-  assert.ok(plan);
-  const ends = [plan.pick, plan.place];
-  [plan.gripAt, plan.releaseAt].forEach((t, i) =>
-    assert.ok(distance(tip(arm, atArm(plan, t).joints), ends[i]) < 0.001),
-  );
-  let approached = false,
-    carried = false,
-    released = false;
-  for (let i = 0; i < 200; i++) {
-    const prev = f.get_state();
-    f.tick();
-    f.check();
-    const job = f.state.units[arm.id].job;
-    if (!job || job.partId !== 1) continue;
-    const frame = sceneState(p, f.layout, f.state),
-      part = frame.parts.get(1)!;
-    if (job.elapsed < plan.gripAt) {
-      approached = true;
-      assert.equal(part.owner, 'belt');
-      assert.ok(distance(part.point, plan.pick) < 0.001);
-    } else if (job.elapsed < plan.releaseAt) {
-      carried = true;
-      assert.equal(part.owner, arm.id);
-      const half = sceneState(p, f.layout, f.state, prev, 0.5);
-      if (job.elapsed > plan.gripAt)
-        assert.ok(distance(half.parts.get(1)!.point, tip(arm, half.stations[arm.id].joints)) < 0.001);
-      const resumed = new Factory(p, f.get_state(), f.layout);
-      resumed.fault(arm.id);
-      const a = resumed.get_state();
-      resumed.tick();
-      assert.equal(resumed.state.units[arm.id].job!.elapsed, a.units[arm.id].job!.elapsed);
-      assert.deepEqual(
-        sceneState(p, f.layout, a).parts.get(1),
-        sceneState(p, f.layout, resumed.state).parts.get(1),
-      );
-      resumed.repair(arm.id);
-      resumed.tick();
-      resumed.check();
-    } else {
-      released = true;
-      assert.equal(part.owner, 'out');
-      assert.ok(distance(part.point, plan.place) < 0.001);
-    }
-  }
-  assert.ok(approached && carried && released);
-  assert.ok(f.state.good > 0);
 });
 test('屏幕插值在每次权威状态切换的两端连续，包括暂停和 AGV 空返', () => {
   const p = demo(),
@@ -143,7 +91,7 @@ test('屏幕插值在每次权威状态切换的两端连续，包括暂停和 A
   assert.ok(returned);
   assert.ok(maxJump < 0.55, '1/12 s 内位移 ' + maxJump);
 });
-test('用户改动距离、高度、朝向、关节限位、障碍后会阻止不可能的交接，工件守恒', () => {
+test('用户改动距离、高度、朝向、可用台面、障碍后会阻止不可能的交接，工件守恒', () => {
   for (const [alter, why] of [
     [
       (p: Project) => {
@@ -171,15 +119,15 @@ test('用户改动距离、高度、朝向、关节限位、障碍后会阻止�
     ],
     [
       (p: Project) => {
-        p.devices[2].travel = 6;
+        p.devices[2].depth = .18;
       },
-      '关节行程',
+      '完整承托',
     ],
     [
       (p: Project) => {
         p.devices[2].z += 5;
       },
-      '关节行程',
+      '水平间距',
     ],
     [
       (p: Project) => {
@@ -189,12 +137,12 @@ test('用户改动距离、高度、朝向、关节限位、障碍后会阻止�
     ],
     [
       (p: Project) => {
-        // The fence clears the belt body but covers the workpiece at its pickup point.
+        // Fence intersects the receiving table.
         const fence = device('fence', 'barrier', -1.74, -0.75);
         fence.width = 0.06;
         p.devices.push(fence);
       },
-      '干涉',
+      '实体重叠',
     ],
   ] as const) {
     const p = smallLine();

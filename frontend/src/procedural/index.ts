@@ -1,8 +1,7 @@
-import { restPose } from '../../../simulation-core/armMotion';
 import * as T from 'three';
 import { specs, type Device } from '../../../simulation-core/project';
 import { batch, bin, paint } from './primitives';
-import { robot, pose } from './robot';
+import { transferTable } from './transferTable';
 import { assembly, cnc, injection, inspection } from './machines';
 import { agv, conveyor, dock, pallet, rack, stacker } from './logistics';
 import { facility } from './facilities';
@@ -14,9 +13,8 @@ export function buildAsset(d: Device) {
     case 'cnc':
       cnc(g, m, d);
       break;
-    case 'robot':
-      robot(g, m);
-      pose(g, restPose(d));
+    case 'transfer':
+      transferTable(g, m, d);
       break;
     case 'agv':
       agv(g, m, d);

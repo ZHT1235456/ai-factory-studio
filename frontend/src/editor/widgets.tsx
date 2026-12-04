@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Box,
   Boxes,
-  Bot,
+  GitBranch,
   ScanLine,
   Truck,
   Warehouse,
@@ -28,7 +28,7 @@ import type { Kind } from '../../../simulation-core/project';
 const icons: Record<Kind, LucideIcon> = {
   source: ArrowDownToLine,
   cnc: PanelTop,
-  robot: Bot,
+  transfer: GitBranch,
   conveyor: MoveHorizontal,
   agv: Truck,
   inspection: ScanLine,

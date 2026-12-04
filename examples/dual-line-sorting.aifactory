@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "精密加工示范线 · 双线分拣",
+  "name": "精密加工示范线 · 双线移载",
   "seed": 609,
   "order": 20,
   "devices": [
@@ -26,15 +26,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
       "palletCount": 6
@@ -61,22 +52,13 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
     {
       "id": "CNC-01",
       "kind": "cnc",
-      "name": "正面加工中心",
+      "name": "正面锪平中心",
       "group": "柔性加工单元",
       "x": -2.5,
       "z": -2.43,
@@ -95,15 +77,6 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
       "frontFace": true
@@ -111,10 +84,10 @@
     {
       "id": "CNC-02",
       "kind": "cnc",
-      "name": "A 线 · 背面内孔倒角",
+      "name": "A 线 · 内孔精镗",
       "group": "A 线 · 精加工",
-      "x": 1.1,
-      "z": -3.1,
+      "x": 2.7,
+      "z": -4.43,
       "yaw": 0,
       "scale": 1,
       "width": 3.2,
@@ -130,65 +103,20 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
-      "robotTended": true,
-      "backFace": true
+      "finishBore": true
     },
     {
-      "id": "RB-01",
-      "kind": "robot",
-      "name": "共享分拣机器人",
-      "group": "柔性加工单元",
-      "x": -0.28,
-      "z": 0.1,
-      "yaw": 0,
-      "scale": 1.75,
-      "width": 1.65,
-      "depth": 1.65,
-      "height": 2.15,
-      "color": "#ed812b",
-      "material": "喷漆钢",
-      "cycle": 4,
-      "kw": 3.5,
-      "capacity": 2,
-      "failure": 0.001,
-      "repair": 20,
-      "quality": 1,
-      "mass": 100,
-      "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        -20,
-        -64,
-        0,
-        -80,
-        0
-      ],
-      "route": [],
-      "section": "直线",
-      "sorting": true
-    },
-    {
-      "id": "CV-02",
+      "id": "CV-LINK",
       "kind": "conveyor",
-      "name": "工业传送带",
-      "group": "原料与输送",
-      "x": 2.8,
+      "name": "移载台进料带",
+      "group": "柔性加工单元",
+      "x": -1.15,
       "z": -0.75,
       "yaw": 0,
       "scale": 1,
-      "width": 3.4,
+      "width": 1.3,
       "depth": 0.9,
       "height": 0.92,
       "color": "#465665",
@@ -201,15 +129,31 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "CV-02",
+      "kind": "conveyor",
+      "name": "工业传送带",
+      "group": "原料与输送",
+      "x": 7.449999999999999,
+      "z": -0.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 2.7,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
       "route": [],
       "section": "直线"
     },
@@ -218,7 +162,7 @@
       "kind": "inspection",
       "name": "视觉质检站",
       "group": "质量与出库",
-      "x": 5.325,
+      "x": 9.625,
       "z": -0.75,
       "yaw": 0,
       "scale": 1,
@@ -235,15 +179,6 @@
       "quality": 0.978,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -252,7 +187,7 @@
       "kind": "warehouse",
       "name": "自动化立体仓库",
       "group": "质量与出库",
-      "x": 3.75,
+      "x": 8.05,
       "z": 8.25,
       "yaw": 180,
       "scale": 1,
@@ -269,15 +204,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -286,7 +212,7 @@
       "kind": "agv",
       "name": "自主搬运车",
       "group": "质量与出库",
-      "x": 6.9,
+      "x": 11.2,
       "z": -0.75,
       "yaw": 0,
       "scale": 1,
@@ -303,15 +229,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [
         [
           0,
@@ -333,7 +250,7 @@
       "kind": "sink",
       "name": "成品出口",
       "group": "质量与出库",
-      "x": 0.3,
+      "x": 4.6,
       "z": 7.1,
       "yaw": 180,
       "scale": 1,
@@ -350,15 +267,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -384,15 +292,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -418,15 +317,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -435,9 +325,9 @@
       "kind": "fence",
       "name": "安全围栏",
       "group": "厂房设施",
-      "x": -3.65,
-      "z": 1.72,
-      "yaw": 90,
+      "x": -5.5,
+      "z": 2.4,
+      "yaw": 0,
       "scale": 1,
       "width": 2.5,
       "depth": 0.1,
@@ -452,15 +342,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -470,7 +351,7 @@
       "name": "厂房钢架",
       "group": "厂房设施",
       "x": -5,
-      "z": -5.7,
+      "z": -7.7,
       "yaw": 0,
       "scale": 1,
       "width": 4.2,
@@ -486,15 +367,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -504,7 +376,7 @@
       "name": "厂房钢架",
       "group": "厂房设施",
       "x": 0.2,
-      "z": -5.7,
+      "z": -7.7,
       "yaw": 0,
       "scale": 1,
       "width": 4.2,
@@ -520,15 +392,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -538,7 +401,7 @@
       "name": "厂房钢架",
       "group": "厂房设施",
       "x": 5.4,
-      "z": -5.7,
+      "z": -7.7,
       "yaw": 0,
       "scale": 1,
       "width": 4.2,
@@ -554,15 +417,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -572,7 +426,7 @@
       "name": "架空管道",
       "group": "厂房设施",
       "x": -0.2,
-      "z": -5.36,
+      "z": -7.36,
       "yaw": 0,
       "scale": 1,
       "width": 3.5,
@@ -588,15 +442,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -606,7 +451,7 @@
       "name": "工业照明",
       "group": "厂房设施",
       "x": -3,
-      "z": -5.38,
+      "z": -7.38,
       "yaw": 0,
       "scale": 1,
       "width": 1.2,
@@ -622,15 +467,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -640,7 +476,7 @@
       "name": "通风机组",
       "group": "厂房设施",
       "x": 6.6,
-      "z": -5.22,
+      "z": -7.22,
       "yaw": 0,
       "scale": 1,
       "width": 1.8,
@@ -656,15 +492,6 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线"
     },
@@ -673,7 +500,7 @@
       "kind": "agv",
       "name": "托盘与返修回送车",
       "group": "空托盘回送",
-      "x": -1.5,
+      "x": 2.8,
       "z": 7.1,
       "yaw": 0,
       "scale": 1,
@@ -690,44 +517,137 @@
       "quality": 1,
       "mass": 100,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [
         [
           0,
           0
         ],
         [
-          -7.35,
+          -11.649999999999999,
           0
         ],
         [
-          -7.35,
+          -11.649999999999999,
           -7.85
         ]
       ],
       "section": "直线"
     },
     {
+      "id": "TR-01",
+      "kind": "transfer",
+      "name": "顶升链分流台",
+      "group": "分流与汇流",
+      "x": 0.2,
+      "z": -0.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.4,
+      "depth": 4.8,
+      "height": 0.92,
+      "color": "#657c86",
+      "material": "喷漆钢",
+      "cycle": 4,
+      "kw": 1.3,
+      "sorting": true,
+      "capacity": 1,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "TR-02",
+      "kind": "transfer",
+      "name": "出料汇流台",
+      "group": "分流与汇流",
+      "x": 5.4,
+      "z": -0.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.4,
+      "depth": 4.8,
+      "height": 0.92,
+      "color": "#657c86",
+      "material": "喷漆钢",
+      "cycle": 4,
+      "kw": 1.3,
+      "sorting": false,
+      "capacity": 1,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "A-IN",
+      "kind": "conveyor",
+      "name": "A 线进料",
+      "group": "A 线 · 精加工",
+      "x": 1.45,
+      "z": -2.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.1,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "A-OUT",
+      "kind": "conveyor",
+      "name": "A 线出料",
+      "group": "A 线 · 精加工",
+      "x": 4.05,
+      "z": -2.75,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.3,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
+    },
+    {
       "id": "CNC-03",
       "kind": "cnc",
-      "name": "B 线 · 背面内孔倒角",
+      "name": "B 线 · 内孔精镗",
       "group": "B 线 · 精加工",
-      "x": -1.66,
-      "z": 3.3,
-      "yaw": 180,
+      "x": 2.7,
+      "z": -0.42999999999999994,
+      "yaw": 0,
       "scale": 1,
       "width": 3.2,
       "depth": 2.25,
       "height": 2.6,
-      "color": "#9aafb9",
+      "color": "#c2c9c7",
       "material": "喷漆钢",
       "cycle": 72,
       "kw": 14,
@@ -737,19 +657,59 @@
       "quality": 1,
       "mass": 3200,
       "friction": 0.6,
-      "travel": 160,
-      "joints": [
-        0,
-        18,
-        -34,
-        0,
-        18,
-        0
-      ],
       "route": [],
       "section": "直线",
-      "robotTended": true,
-      "backFace": true
+      "finishBore": true
+    },
+    {
+      "id": "B-IN",
+      "kind": "conveyor",
+      "name": "B 线进料",
+      "group": "B 线 · 精加工",
+      "x": 1.45,
+      "z": 1.25,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.1,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
+    },
+    {
+      "id": "B-OUT",
+      "kind": "conveyor",
+      "name": "B 线出料",
+      "group": "B 线 · 精加工",
+      "x": 4.05,
+      "z": 1.25,
+      "yaw": 0,
+      "scale": 1,
+      "width": 1.3,
+      "depth": 0.9,
+      "height": 0.92,
+      "color": "#465665",
+      "material": "喷漆钢",
+      "cycle": 3,
+      "kw": 0.8,
+      "capacity": 4,
+      "failure": 0.001,
+      "repair": 20,
+      "quality": 1,
+      "mass": 100,
+      "friction": 0.6,
+      "route": [],
+      "section": "直线"
     }
   ],
   "links": [
@@ -763,11 +723,15 @@
     ],
     [
       "CNC-01",
-      "RB-01"
+      "CV-LINK"
     ],
     [
-      "RB-01",
-      "CNC-02"
+      "CV-LINK",
+      "TR-01"
+    ],
+    [
+      "TR-02",
+      "CV-02"
     ],
     [
       "CV-02",
@@ -786,20 +750,36 @@
       "OUT-01"
     ],
     [
+      "TR-01",
+      "A-IN"
+    ],
+    [
+      "A-IN",
+      "CNC-02"
+    ],
+    [
       "CNC-02",
-      "RB-01"
+      "A-OUT"
     ],
     [
-      "RB-01",
-      "CV-02"
+      "A-OUT",
+      "TR-02"
     ],
     [
-      "RB-01",
+      "TR-01",
+      "B-IN"
+    ],
+    [
+      "B-IN",
       "CNC-03"
     ],
     [
       "CNC-03",
-      "RB-01"
+      "B-OUT"
+    ],
+    [
+      "B-OUT",
+      "TR-02"
     ]
   ],
   "autoDispatch": true,
@@ -833,9 +813,12 @@
         "IN-01",
         "CV-01",
         "CNC-01",
-        "RB-01",
+        "CV-LINK",
+        "TR-01",
+        "A-IN",
         "CNC-02",
-        "RB-01",
+        "A-OUT",
+        "TR-02",
         "CV-02",
         "QC-01"
       ],

@@ -16,7 +16,8 @@ import {
 import { atDistance, length, carrierBox } from './route';
 import { ProductionRoutes } from './productionRoutes';
 import { compileLayout, edgeKey, type Layout } from './layout';
-import { keyOfPlan, payloadVariant, selectedPlan, type ArmPlan } from './armMotion';
+import { transferStroke } from './transferTable';
+import { upgradeTransferProject } from './upgradeTransferProject';
 import {
   assemblyObstruction,
   clamp01,
@@ -60,10 +61,7 @@ export interface Part {
   tray?: number;
   finishMachined?: boolean;
   frontMachined?: boolean;
-  backMachined?: boolean;
-  backUp?: boolean;
-  turnYaw?: number;
-  parkedAt?: string;
+  transferTo?: string;
   nextStops?: string[];
   reworkStation?: string;
   reworkPasses?: number;
@@ -82,22 +80,11 @@ export interface Unit {
   stillLoads?: number;
   pileSeconds?: number;
   completed: number;
-  loads?: number;
-  unloads?: number;
   sorted?: Record<string, number>;
   sortWaitSeconds?: number;
   readySince?: number;
   feedTravel?: number;
   reason?: string;
-  job?: {
-    from: string;
-    to: string;
-    partId: number;
-    elapsed: number;
-    variant?: string;
-    sortWait?: number;
-    retreat?: boolean;
-  };
   exit?: XYZ;
   inspected?: number;
   nextInspection?: 'rework' | 'scrap';
@@ -198,26 +185,26 @@ export class Factory {
   private readonly returnRoutes = new Map<string, string[]>();
   private readonly reworkRoutes = new Map<string, Extract<Circuit, { kind: 'rework' }>>();
   private readonly narrowBelts = new Set<string>();
+  private readonly tableFeeders = new Set<string>();
   private readonly transferZones: TransferZones;
-  private readonly arms: Device[];
   private readonly carriers: Device[];
   private readonly belts: Device[];
   private readonly minDriveTime = new Map<string, number>();
   private roadThisTick: ReturnType<typeof carrierBox>[] = [];
-  private readonly armPlans = new Map<string, ArmPlan[]>();
-  private readonly sortInputs = new Set<string>();
   readonly productionRoutes: ProductionRoutes;
   state: Snapshot;
   constructor(project: Project, snapshot?: Snapshot, layout?: Layout) {
     this.p = copy(project);
+    if (upgradeTransferProject(this.p)) layout = undefined;
     this.nodes = this.p.devices.filter(productive);
     this.layout = layout ?? compileLayout(this.p);
     this.productionRoutes = new ProductionRoutes(this.p, this.layout);
-    this.arms = this.nodes.filter((d) => d.kind === 'robot');
     this.carriers = this.nodes.filter((d) => d.kind === 'agv');
     this.belts = this.nodes.filter((d) => d.kind === 'conveyor');
     this.normalEdges = new Set(this.p.links.map(([a, b]) => edgeKey(a, b)));
     const links = transportLinks(this.p);
+    const tables = new Set(this.nodes.filter((d) => d.kind === 'transfer').map((d) => d.id));
+    for (const [from, to] of links) if (tables.has(to)) this.tableFeeders.add(from);
     for (const c of this.p.circuits ?? []) {
       if (c.kind === 'pallet') this.returnRoutes.set(edgeKey(c.stops[0], c.stops.at(-1)!), c.stops.slice(1));
       else this.reworkRoutes.set(c.stops[0], c);
@@ -257,11 +244,6 @@ export class Factory {
           Math.max(2, length(this.layout.routes[d.id]) / (1.35 * (unloadStart - loadEnd))),
         );
       if (d.kind === 'conveyor' && !conveyorFits(d, true)) this.narrowBelts.add(d.id);
-      if (d.kind === 'robot') {
-        const plans = Object.values(this.layout.plans).filter((p) => p.robot === d.id);
-        this.armPlans.set(d.id, plans);
-        if (d.sorting) for (const plan of plans) this.sortInputs.add(plan.from);
-      }
     }
     this.transferZones = new TransferZones(this.layout, this.outputs, this.nodes);
     this.state = {
@@ -303,14 +285,25 @@ export class Factory {
   set_state(s: Snapshot) {
     if (!s || Object.keys(s.units).length !== this.nodes.length || this.nodes.some((d) => !s.units[d.id]))
       throw Error('快照与产线拓扑不匹配');
-    for (const d of this.arms) {
-      const j = s.units[d.id].job;
-      if (j && !selectedPlan(this.layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant))
-        throw Error('快照中的搬运轨迹与布局不匹配');
-    }
     const prior = this.state;
     this.state = copy(s);
     try {
+      for (const d of this.nodes) {
+        const u = this.state.units[d.id];
+        if (d.kind !== 'transfer' || !u.active) continue;
+        const target = u.active.transferTo;
+        const edge = target && this.layout.edges[edgeKey(d.id, target)];
+        if (
+          !edge ||
+          !u.exit ||
+          !u.active.entry ||
+          !u.active.entry.every(Number.isFinite) ||
+          u.active.entry.length !== 3 ||
+          u.exit.length !== 3 ||
+          !edge.exit.every((v, i) => v === u.exit![i])
+        )
+          throw Error('移载行程与工位出口不符 ' + d.id);
+      }
       this.restoreOrderCounts();
       this.restoreReworkCounts();
       this.check();
@@ -445,7 +438,7 @@ export class Factory {
     const u = this.state.units[id];
     if (!u || !!u.stopped === stopped) return;
     u.stopped = stopped;
-    u.mode = stopped || u.repair ? 'fault' : u.active || u.job || u.returnLeft ? 'busy' : 'idle';
+    u.mode = stopped || u.repair ? 'fault' : u.active || u.returnLeft ? 'busy' : 'idle';
     this.log(id, 'system', stopped ? '人工停机，等待恢复' : '已解除人工停机');
   }
   inspectNext(id: string, outcome: 'scrap' | 'rework') {
@@ -468,7 +461,7 @@ export class Factory {
     const u = this.state.units[id];
     if (u?.repair) {
       u.repair = 0;
-      u.mode = u.stopped ? 'fault' : u.job || u.active ? 'busy' : 'idle';
+      u.mode = u.stopped ? 'fault' : u.active ? 'busy' : 'idle';
       this.log(id, 'system', '维修完成');
     }
   }
@@ -477,7 +470,6 @@ export class Factory {
     if (
       s.t < (s.nextRelease[d.id] ?? 0) ||
       s.created - s.scrap >= this.p.order ||
-      this.reserved(d.id) ||
       u.queue.length + Number(!!u.active) >= d.capacity
     )
       return;
@@ -494,7 +486,6 @@ export class Factory {
           !other.remaining &&
           !other.stopped &&
           !other.repair &&
-          !this.reserved(station.id) &&
           !!this.layout.edges[edgeKey(station.id, d.id)]
         );
       })
@@ -534,12 +525,6 @@ export class Factory {
     u.mode = 'blocked';
     u.wait++;
   }
-  private reserved(id: string) {
-    return this.arms.some((d) => {
-      const j = this.state.units[d.id].job;
-      return j && (j.from === id || j.to === id);
-    });
-  }
   private permits(part: Part, from: string, to: string, offset = 0) {
     return part.nextStops ? part.nextStops[offset] === to : this.normalEdges.has(edgeKey(from, to));
   }
@@ -550,7 +535,6 @@ export class Factory {
       u.stopped ||
       u.returnLeft ||
       u.mode === 'charging' ||
-      this.reserved(d.id) ||
       this.layout.obstructed.includes(d.id)
     )
       return false;
@@ -561,10 +545,7 @@ export class Factory {
         !this.outputs
           .get(d.id)!
           .some(
-            (o) =>
-              this.permits(part, d.id, o.id, afterArrival) &&
-              (this.layout.edges[edgeKey(d.id, o.id)] ||
-                this.armPlans.get(o.id)?.some((p) => p.from === d.id)),
+            (o) => this.permits(part, d.id, o.id, afterArrival) && this.layout.edges[edgeKey(d.id, o.id)],
           ))
     )
       return false;
@@ -590,12 +571,14 @@ export class Factory {
     this.arrive(p, d.id);
     // The previous station still needs its own entry coordinate to finish its drive stroke.
     const arrival = { ...p, entered: this.state.t, entry };
+    delete arrival.transferTo;
     if (d.kind === 'conveyor') arrival.belt = 0;
     else delete arrival.belt;
     this.state.units[d.id].queue.push(arrival);
   }
   private finish(d: Device, u: Unit) {
     delete u.readySince;
+    if (d.kind === 'transfer') delete u.exit;
     if (d.kind === 'source' && u.active) {
       const h = feedDimensions(d);
       const from = u.active.entry ? feedLocal(d, u.active.entry)[0] : h.x;
@@ -614,243 +597,49 @@ export class Factory {
       u.returnLeft = u.returnTotal;
     }
   }
-  private occupiedSweeps() {
-    return this.arms.flatMap((d) => {
-      const j = this.state.units[d.id].job;
-      return j ? [selectedPlan(this.layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant)!.sweep] : [];
-    });
-  }
-  private sortTrip(plan: ArmPlan, part: Part) {
-    return plan.task !== 'unload' && part.id > 0 && !part.nextStops && !part.reworkStation;
-  }
-  private sortDestination(robot: Device, plan: ArmPlan, part: Part) {
-    if (!robot.sorting || !this.sortTrip(plan, part)) return;
-    const routes = this.p.orders?.find((o) => o.id === part.order)?.sortDestinations;
-    return routes && Object.hasOwn(routes, robot.id) ? routes[robot.id] : undefined;
-  }
-  private armOrder(d: Device, a: ArmPlan, b: ArmPlan, rates?: StationRates, openLanes?: Set<string>) {
-    const srcA = this.state.units[a.from],
-      srcB = this.state.units[b.from];
-    if (!d.sorting) return srcA.active!.entered - srcB.active!.entered;
-    const oldest = (srcA.readySince ?? srcA.active!.entered) - (srcB.readySince ?? srcB.active!.entered);
-    if (oldest) return oldest;
-    if (a.from !== b.from) {
-      const orders = this.p.orders;
-      const oa = orders?.find((o) => o.id === srcA.active!.order),
-        ob = orders?.find((o) => o.id === srcB.active!.order);
-      return (
-        (ob?.priority ?? 0) - (oa?.priority ?? 0) ||
-        (oa?.due ?? Infinity) - (ob?.due ?? Infinity) ||
-        a.from.localeCompare(b.from)
+  private chooseTransferLane(d: Device, part: Part) {
+    const normal = part.id > 0 && !part.nextStops && !part.reworkStation;
+    const assignments = normal
+      ? this.p.orders?.find((o) => o.id === part.order)?.sortDestinations
+      : undefined;
+    const fixed = d.sorting ? assignments?.[d.id] : undefined;
+    const s = this.state,
+      open = new Set(
+        this.nodes
+          .filter(
+            (n) => !s.units[n.id].stopped && !s.units[n.id].repair && !this.layout.obstructed.includes(n.id),
+          )
+          .map((n) => n.id),
       );
-    }
-    const work = (id: string) => {
-      const dest = this.byId.get(id)!,
-        u = this.state.units[id];
-      return (u.remaining + (u.queue.length + 1) * dest.cycle) / stationRate(dest, rates);
+    const reachable = this.productionRoutes.reachable(open, assignments);
+    const choices = this.outputs
+      .get(d.id)!
+      .filter(
+        (o) =>
+          this.permits(part, d.id, o.id) &&
+          (!fixed || o.id === fixed) &&
+          this.layout.edges[edgeKey(d.id, o.id)] &&
+          open.has(o.id) &&
+          (!normal || reachable.has(o.id)) &&
+          this.canAccept(o, part, this.layout.edges[edgeKey(d.id, o.id)].exit),
+      );
+    const load = (n: Device) => {
+      const u = s.units[n.id];
+      return (u.active ? 1 + u.remaining / Math.max(1, u.duration) : 0) + u.queue.length;
     };
-    const counts = this.state.units[d.id].sorted;
-    return (
-      Number(!!openLanes?.has(b.to)) - Number(!!openLanes?.has(a.to)) ||
-      work(a.to) - work(b.to) ||
-      (counts?.[a.to] ?? 0) - (counts?.[b.to] ?? 0) ||
-      a.duration - b.duration ||
-      a.to.localeCompare(b.to)
-    );
-  }
-  private advanceArms(rates?: StationRates) {
-    for (const d of this.arms) {
-      const u = this.state.units[d.id];
-      if (u.repair || u.stopped || this.layout.obstructed.includes(d.id)) continue;
-      if (!u.job) {
-        const plans = this.armPlans.get(d.id)!;
-        const possible = plans
-          .flatMap((base) => {
-            const part = this.state.units[base.from].active;
-            if (!part) return [];
-            const plan = selectedPlan(base, payloadVariant(base, part));
-            return plan ? [plan] : [];
-          })
-          .filter((plan) => {
-            const src = this.state.units[plan.from];
-            const fixed = src.active && this.sortDestination(d, plan, src.active);
-            return (
-              src.active &&
-              (!d.sorting ||
-                !this.sortTrip(plan, src.active) ||
-                this.productionRoutes.connected.has(plan.to)) &&
-              (!fixed || fixed === plan.to) &&
-              this.permits(src.active, plan.from, d.id) &&
-              this.permits(src.active, d.id, plan.to, 1) &&
-              src.remaining === 0 &&
-              (!src.exit || distance(src.exit, plan.pick) < 0.001) &&
-              !src.repair &&
-              !src.stopped &&
-              !this.reserved(plan.from) &&
-              this.canAccept(this.byId.get(plan.to)!, src.active, plan.place, 2)
-            );
-          });
-        if (possible.length > 1) {
-          const openLanes = d.sorting
-            ? this.productionRoutes.reachable(
-                new Set(
-                  this.nodes
-                    .filter((n) => !this.state.units[n.id].stopped && !this.state.units[n.id].repair)
-                    .map((n) => n.id),
-                ),
-              )
-            : undefined;
-          possible.sort((a, b) => this.armOrder(d, a, b, rates, openLanes));
-        }
-        const p = possible.find(
-          (plan) =>
-            !this.occupiedSweeps().some((b) => overlap(plan.sweep, b)) &&
-            !this.carriers.some(
-              (cart) =>
-                cart.id !== plan.from &&
-                cart.id !== plan.to &&
-                overlap(plan.sweep, carrierBox(cart, this.state.units[cart.id].position)),
-            ),
-        );
-        if (possible.length && !p) {
-          this.hold(d, u, '搬运空间被其他机械臂或车辆占用');
-          continue;
-        }
-        if (!p) {
-          u.mode = 'idle';
-          continue;
-        }
-        const part = this.state.units[p.from].active!;
-        const variant = payloadVariant(this.layout.plans[keyOfPlan(d.id, p.from, p.to)], part);
-        const sorting = d.sorting && this.sortTrip(p, part);
-        u.job = {
-          from: p.from,
-          to: p.to,
-          partId: part.id,
-          elapsed: 0,
-          ...(variant && { variant }),
-          ...(sorting && { sortWait: this.state.t - (this.state.units[p.from].readySince ?? this.state.t) }),
-        };
-        u.duration = p.duration;
-        u.remaining = p.duration;
-        u.mode = 'busy';
-        delete u.reason;
-        if (this.uniform() < d.failure) this.fault(d.id);
-        continue;
-      }
-      const j = u.job,
-        plan = selectedPlan(this.layout.plans[keyOfPlan(d.id, j.from, j.to)], j.variant)!,
-        src = this.state.units[j.from],
-        dst = this.state.units[j.to];
-      const rate = stationRate(d, rates);
-      // Until the grip is confirmed the part belongs to the source. Reverse the approach along
-      // the checked trajectory before choosing another branch. A held load keeps its reservation.
-      if (
-        d.sorting &&
-        j.elapsed < plan.gripAt &&
-        (j.retreat || src.stopped || src.repair || dst.stopped || dst.repair)
-      ) {
-        j.retreat = true;
-        j.elapsed = Math.max(0, j.elapsed - rate);
-        u.remaining = j.elapsed;
-        u.busy++;
-        this.state.energy += (d.kw * 0.85 * (0.25 + 0.75 * rate ** 2)) / 3600;
-        u.mode = 'busy';
-        if (!j.elapsed) {
-          delete u.job;
-          u.mode = 'idle';
-        }
-        continue;
-      }
-      if (
-        (j.elapsed < (plan.task === 'unload' ? plan.fixtureAt![1] : plan.gripAt) &&
-          (src.repair || src.stopped)) ||
-        (j.elapsed < plan.releaseAt && (dst.repair || dst.stopped)) ||
-        (plan.cell &&
-          plan.task === 'unload' &&
-          j.elapsed < (plan.cell.dockTimes?.[2] ?? 0) &&
-          (src.repair || src.stopped))
-      ) {
-        this.hold(d, u, '交接工位故障，保持当前关节和工件位置');
-        continue;
-      }
-      const nextEvent = [
-        plan.gripAt,
-        ...(plan.cell?.dockTimes ?? []),
-        ...Object.values(plan.cell?.nest ?? {}),
-        ...(plan.fixtureAt ?? []),
-        plan.releaseAt,
-        plan.duration,
-      ].filter((t) => t > j.elapsed);
-      j.elapsed = Math.min(...nextEvent, j.elapsed + rate);
-      u.remaining = plan.duration - j.elapsed;
-      u.mode = 'busy';
-      delete u.reason;
-      u.busy++;
-      this.state.energy += (d.kw * 0.85 * (0.25 + 0.75 * rate ** 2)) / 3600;
-      if (j.elapsed === plan.gripAt) {
-        if (src.active?.id !== j.partId) throw Error('抓取工件与预约不一致 ' + d.id);
-        u.active = src.active;
-        this.arrive(u.active, d.id);
-        this.finish(this.byId.get(j.from)!, src);
-      }
-      if (j.elapsed === plan.releaseAt) {
-        this.enqueue(this.byId.get(j.to)!, u.active!, plan.place);
-        if (j.sortWait !== undefined) {
-          const counts = (u.sorted ??= {});
-          counts[j.to] = (counts[j.to] ?? 0) + 1;
-          u.sortWaitSeconds = (u.sortWaitSeconds ?? 0) + j.sortWait;
-          this.log(
-            d.id,
-            'process',
-            '分拣 #' +
-              j.partId +
-              (u.active!.order ? ' · ' + u.active!.order : '') +
-              ' → ' +
-              this.byId.get(j.to)!.name +
-              ' (' +
-              j.to +
-              ')',
-          );
-        }
-        if (plan.task) {
-          const counter = plan.task === 'load' ? 'loads' : 'unloads';
-          u[counter] = (u[counter] ?? 0) + 1;
-          this.log(
-            d.id,
-            'process',
-            (plan.task === 'load' ? '装入工装' : '移至出料位') +
-              ' #' +
-              j.partId +
-              ' · ' +
-              plan.from +
-              ' → ' +
-              plan.to,
-          );
-        }
-        u.active = null;
-        u.completed++;
-      }
-      if (plan.cell?.dockTimes && u.active) {
-        const [land, , lift] = plan.cell.dockTimes;
-        if (plan.task === 'load' && j.elapsed === land) u.active.parkedAt = plan.to;
-        if (plan.task === 'unload' && j.elapsed === lift) delete u.active.parkedAt;
-      }
-      if (plan.cell?.nest && j.elapsed === plan.cell.nest.turned && u.active) {
-        u.active.backUp = true;
-        u.active.turnYaw = (this.byId.get(plan.to)!.yaw * Math.PI) / 180;
-        this.log(plan.to, 'process', '翻面到位 · 背面朝上 #' + j.partId);
-      }
-      if (j.elapsed === plan.duration) {
-        delete u.job;
-        u.mode = 'idle';
-      }
-    }
+    const cost = (o: Device) =>
+      load(o) +
+      (o.kind === 'conveyor'
+        ? Math.min(...(this.outputs.get(o.id) ?? []).map((n) => (open.has(n.id) ? load(n) : Infinity)))
+        : 0);
+    const counts = s.units[d.id].sorted ?? {};
+    return choices.sort(
+      (a, b) => cost(a) - cost(b) || (counts[a.id] ?? 0) - (counts[b.id] ?? 0) || a.id.localeCompare(b.id),
+    )[0];
   }
   private canDrive(d: Device, from: Point, to: Point, route: Point[], startF: number, endF: number) {
     const n = Math.max(1, Math.ceil((Math.abs(endF - startF) * length(route)) / 0.1));
     const obstacles = [
-      ...this.occupiedSweeps(),
       ...this.roadThisTick,
       ...this.carriers
         .filter((o) => o.id !== d.id)
@@ -873,7 +662,6 @@ export class Factory {
       this.hold(d, u, this.issueFor(d.id) ?? '设备实体干涉');
       return;
     }
-    if (this.reserved(d.id)) return;
     if (d.kind === 'agv') {
       if (u.returnLeft) {
         const rate = Math.min(requestedRate, u.returnTotal! / Math.max(2, length(route) / 1.05));
@@ -901,14 +689,25 @@ export class Factory {
         return;
       }
     }
-    if (d.kind === 'source' && !u.active && u.queue.length && this.reserved(d.id)) return;
     if (!u.active && u.queue.length) {
+      if (d.kind === 'transfer') {
+        const part = u.queue[0],
+          to = this.chooseTransferLane(d, part);
+        if (!to) {
+          this.hold(d, u, '等待下游出料口可接收');
+          return;
+        }
+        part.transferTo = to.id;
+        u.exit = this.layout.edges[edgeKey(d.id, to.id)].exit;
+        if (d.sorting && part.id > 0 && !part.nextStops && !part.reworkStation)
+          u.sortWaitSeconds = (u.sortWaitSeconds ?? 0) + Math.max(0, s.t - part.entered - 1);
+      }
       u.active = u.queue.shift()!;
       delete u.inspected;
       s.waiting += s.t - u.active.entered;
       const factor = ['cnc', 'injection'].includes(d.kind)
         ? 1.55 - 0.88 * s.action[1]
-        : ['agv', 'conveyor'].includes(d.kind)
+        : ['agv', 'conveyor', 'transfer'].includes(d.kind)
           ? 1.45 - 0.85 * s.action[2]
           : 1;
       const travel = d.kind === 'agv' ? length(route) / 1.35 / (unloadStart - loadEnd) : 0;
@@ -934,7 +733,8 @@ export class Factory {
           : d.kind === 'agv'
             ? 2
             : (this.minDriveTime.get(d.id) ?? 2);
-      u.duration = Math.max(minimum, 2, Math.ceil(travel + base));
+      const stroke = d.kind === 'transfer' ? transferStroke(d, u.active.entry!, u.exit!, 0).duration : 0;
+      u.duration = Math.max(minimum, 2, Math.ceil(stroke), Math.ceil(travel + base));
       u.remaining = u.duration * (1 - (u.active.belt ?? 0));
       u.mode = 'busy';
       delete u.reason;
@@ -953,20 +753,23 @@ export class Factory {
       s.energy += (d.kw * 0.12) / 3600;
       return;
     }
-    if (
-      d.backFace &&
-      u.active.id > 0 &&
-      (!u.active.backUp || (u.active.tray && u.active.parkedAt !== d.id))
-    ) {
-      this.hold(d, u, '等待背面朝上的裸环件在夹具中定位');
-      return;
-    }
-    if (d.frontFace && u.active.backUp && (!u.active.reworkStation || u.active.reworkStation === d.id)) {
-      this.hold(d, u, '正面锪平需要工件正面朝上');
-      return;
-    }
     const rate =
-      d.kind === 'source' ? 1 : Math.min(requestedRate, u.duration / (this.minDriveTime.get(d.id) ?? 2));
+      d.kind === 'source'
+        ? 1
+        : Math.min(
+            requestedRate,
+            u.duration /
+              (d.kind === 'transfer'
+                ? transferStroke(d, u.active.entry!, u.exit!, 0).duration
+                : (this.minDriveTime.get(d.id) ?? 2)),
+          );
+    if (d.kind === 'transfer' && u.active.transferTo) {
+      const target = s.units[u.active.transferTo];
+      if (target.stopped || target.repair) {
+        this.hold(d, u, '已锁定 ' + u.active.transferTo + '，等待出料口恢复');
+        return;
+      }
+    }
     const powerFactor = 0.25 + 0.75 * rate ** 2;
     if (d.kind === 'conveyor') {
       if (this.narrowBelts.has(d.id) && (u.active.tray || u.queue.some((p) => p.tray))) {
@@ -999,7 +802,7 @@ export class Factory {
     } else if (u.remaining > 0) {
       if ((d.kind === 'cnc' || d.kind === 'assembly') && u.remaining === u.duration) {
         const check = d.kind === 'cnc' ? cncGuardObstruction : assemblyObstruction;
-        const obstruction = check(d, u.active.id > 0, !!u.active.tray && !u.active.parkedAt);
+        const obstruction = check(d, u.active.id > 0, !!u.active.tray);
         if (obstruction) {
           this.hold(d, u, obstruction);
           return;
@@ -1026,18 +829,8 @@ export class Factory {
       }
       u.remaining = after === requested ? nextRemaining : u.duration * (1 - after);
       const cutting = u.active.id > 0 && (!u.active.reworkStation || u.active.reworkStation === d.id);
-      if (cutting && (d.frontFace || d.backFace) && cncCycle(after).cut === 1) {
-        if (d.backFace) u.active.backMachined = true;
-        else if (!u.active.backUp) u.active.frontMachined = true;
-      }
-      if (d.robotTended && !u.remaining && cutting) {
-        u.active.finishMachined = true;
-        this.log(
-          d.id,
-          'process',
-          (d.backFace ? '背面内孔倒角完成 #' : '精加工完成 #') + u.active.id + '，工装等待取件',
-        );
-      }
+      if (cutting && d.frontFace && cncCycle(after).cut === 1) u.active.frontMachined = true;
+      if (cutting && d.finishBore && cncCycle(after).cut === 1) u.active.finishMachined = true;
     }
     if (u.remaining > 0 || u.mode !== 'blocked') {
       u.busy++;
@@ -1074,18 +867,11 @@ export class Factory {
     u.active = { id: -part.tray, tray: part.tray, born: s.t, entered: s.t };
   }
   private transfer(d: Device, u: Unit) {
-    if (
-      !u.active ||
-      u.remaining > 0 ||
-      u.repair ||
-      u.stopped ||
-      this.reserved(d.id) ||
-      this.layout.obstructed.includes(d.id)
-    )
+    if (!u.active || u.remaining > 0 || u.repair || u.stopped || this.layout.obstructed.includes(d.id))
       return;
     const s = this.state;
     let part = u.active;
-    if (this.sortInputs.has(d.id)) u.readySince ??= s.t;
+
     if (d.kind === 'source' && part.id < 0) {
       s.trayPools![d.id].push(part.tray!);
       this.log(d.id, 'process', '空托盘 P' + part.tray + ' 已入盘仓');
@@ -1144,7 +930,9 @@ export class Factory {
         part.nextStops = [...path];
       }
     }
-    const outputs = this.outputs.get(d.id)!.filter((o) => this.permits(part, d.id, o.id));
+    const outputs = this.outputs
+      .get(d.id)!
+      .filter((o) => this.permits(part, d.id, o.id) && (!part.transferTo || part.transferTo === o.id));
     const choices = outputs.filter((o) => {
       const edge = this.layout.edges[edgeKey(d.id, o.id)];
       return (
@@ -1154,40 +942,11 @@ export class Factory {
       );
     });
     if (!choices.length) {
-      const fixedTargets = new Set<string>();
-      const armTargets = outputs.flatMap((o) =>
-        (this.armPlans.get(o.id) ?? [])
-          .filter((p) => {
-            if (p.from !== d.id || !this.permits(part, o.id, p.to, 1)) return false;
-            const fixed = this.sortDestination(o, p, part);
-            if (fixed) fixedTargets.add(fixed);
-            return !fixed || fixed === p.to;
-          })
-          .map((p) => p.to),
-      );
-      if (part.tray) {
-        const targets = outputs
-          .filter((o) => o.kind !== 'robot')
-          .map((o) => o.id)
-          .concat(armTargets);
-        if (targets.length && targets.every((id) => this.narrowBelts.has(id))) {
-          this.hold(d, u, targets.join('、') + ' 输送面过窄，托盘留在上游');
-          return;
-        }
-      }
-      if (fixedTargets.size) {
-        this.hold(d, u, '工单 ' + part.order + ' 等待指定支线 ' + [...fixedTargets].join('、') + ' 接收');
-        return;
-      }
-      this.hold(
-        d,
-        u,
-        armTargets.length
-          ? d.robotTended
-            ? '精加工完成，等待机械臂卸料'
-            : '等待机械臂与下游工位就绪'
-          : (this.issueFor(d.id) ?? (outputs.length ? '下游工位占用，工件留在出料点' : '出料端尚未连接')),
-      );
+      const reason =
+        part.tray && outputs.length && outputs.every((o) => this.narrowBelts.has(o.id))
+          ? outputs.map((o) => o.id).join('、') + ' 输送面过窄，托盘留在上游'
+          : (this.issueFor(d.id) ?? (outputs.length ? '下游工位占用，工件留在出料点' : '出料端尚未连接'));
+      this.hold(d, u, reason);
       return;
     }
     {
@@ -1198,6 +957,11 @@ export class Factory {
       choices.sort((a, b) => cost(a) - cost(b));
       const to = choices[0];
       const exit = handoffPoint(d, this.layout, this.layout.edges[edgeKey(d.id, to.id)].exit);
+      if (d.kind === 'transfer' && d.sorting && part.id > 0 && !part.reworkStation && !part.nextStops) {
+        const counts = (u.sorted ??= {});
+        counts[to.id] = (counts[to.id] ?? 0) + 1;
+        this.log(d.id, 'process', '移载 #' + part.id + ' · ' + (part.order ?? '') + ' → ' + to.id);
+      }
       this.enqueue(to, part, exit);
     }
     this.finish(d, u);
@@ -1228,12 +992,11 @@ export class Factory {
         u.down++;
         u.repair--;
         if (!u.repair) {
-          u.mode = u.job || u.active ? 'busy' : 'idle';
+          u.mode = u.active ? 'busy' : 'idle';
           this.log(d.id, 'system', '维修完成');
         }
         continue;
       }
-      if (d.kind === 'robot') continue;
       if (
         d.kind === 'source' &&
         rate > 0 &&
@@ -1256,8 +1019,21 @@ export class Factory {
         u.reason = '等待回程托盘';
       }
     }
-    for (const d of this.nodes) if (d.kind !== 'robot') this.transfer(d, s.units[d.id]);
-    this.advanceArms(rates);
+    const ready: Device[] = [];
+    for (const d of this.nodes) {
+      const u = s.units[d.id];
+      if (this.tableFeeders.has(d.id) && u.active && !u.remaining && !u.stopped && !u.repair) {
+        u.readySince ??= s.t;
+        ready.push(d);
+      } else this.transfer(d, u);
+    }
+    ready.sort(
+      (a, b) =>
+        s.units[a.id].readySince! - s.units[b.id].readySince! ||
+        s.units[a.id].active!.entered - s.units[b.id].active!.entered ||
+        a.id.localeCompare(b.id),
+    );
+    for (const d of ready) this.transfer(d, s.units[d.id]);
     for (const d of this.belts) {
       const u = s.units[d.id];
       const still = (p: Part) => Math.abs((p.belt ?? 0) - (positions.get(p) ?? Infinity)) < 1e-8;
@@ -1270,7 +1046,6 @@ export class Factory {
     return (
       this.state.good >= this.p.order &&
       !this.carriers.some((d) => this.state.units[d.id].returnLeft) &&
-      !this.arms.some((d) => this.state.units[d.id].job) &&
       Object.values(this.state.trayPools ?? {}).reduce((n, pool) => n + pool.length, 0) === this.trayHome.size
     );
   }
@@ -1293,7 +1068,7 @@ export class Factory {
     const s = this.state;
     const occ = (k: string) =>
       this.nodes
-        .filter((d) => d.kind === k)
+        .filter((d) => d.kind === k || (k === 'conveyor' && d.kind === 'transfer'))
         .reduce((v, d) => v + s.units[d.id].queue.length + Number(!!s.units[d.id].active), 0);
     const us = Object.values(s.units),
       cnc = this.nodes.filter((d) => d.kind === 'cnc'),
@@ -1390,8 +1165,6 @@ export class Factory {
     for (const [home, pool] of Object.entries(s.trayPools ?? {})) for (const id of pool) addTray(id, home);
     for (const item of parts) {
       if (item.tray) addTray(item.tray);
-      if (item.parkedAt && (!item.tray || !this.byId.get(item.parkedAt)?.backFace))
-        throw Error('环件与停靠座上的托盘配对错误 #' + item.id);
       if (item.id <= 0 && item.id !== -(item.tray ?? 0)) throw Error('空托盘编号错误');
     }
     if (trays.size !== this.trayHome.size) throw Error('周转托盘守恒失败');

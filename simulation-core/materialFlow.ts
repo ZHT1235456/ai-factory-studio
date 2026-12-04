@@ -1,4 +1,4 @@
-import { atArm, cellPose, keyOfPlan, selectedPlan, tip } from './armMotion';
+import { transferStroke } from './transferTable';
 import { loadPosition } from './carrier';
 import type { Part, Snapshot, Unit } from './engine';
 import {
@@ -9,8 +9,6 @@ import {
   distance,
   partHalfHeight,
   partRadius,
-  raised,
-  ringGripHeight,
   stationPoint,
   support,
   type XYZ,
@@ -35,16 +33,9 @@ export function handoffPoint(d: Device, layout: Layout, exit: XYZ) {
 export function materialPoint(d: Device, u: Unit, part: Part, f: number, layout: Layout): XYZ {
   if (d.kind === 'conveyor') return beltPoint(d, part, part.belt ?? 0, layout);
   if (d.kind === 'agv') return loadPosition(d, layout.routes[d.id], f, part.entry, u.exit);
-  if (d.kind === 'robot' && u.job) {
-    const plan = selectedPlan(layout.plans[keyOfPlan(d.id, u.job.from, u.job.to)], u.job.variant);
-    if (plan) {
-      const tcp = tip(d, atArm(plan, u.job.elapsed).joints);
-      if (!plan.cell) return tcp;
-      const pose = cellPose(plan, u.job.elapsed);
-      if (pose.atNest) return plan.cell.pivot;
-      if (pose.atDock) return raised(plan.cell.dock, part.parkedAt ? carrierSeat : 0);
-      return pose.carrier ? tcp : raised(tcp, -ringGripHeight);
-    }
+  if (d.kind === 'transfer') {
+    const entry = part.entry ?? support(d, 0);
+    return u.active === part && u.exit ? transferStroke(d, entry, u.exit, f).point : entry;
   }
   return stationPoint(d, f, part.entry, layout.workStops[d.id]);
 }

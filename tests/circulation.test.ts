@@ -53,43 +53,15 @@ test('最后一件交付记下交期，无托盘的搬运车空返到起点后�
   assert.deepEqual(resumed.state.units.CART.position, [cart.x, cart.z]);
 });
 
-test('机器人向供给站送回最后一个托盘，退让结束后才允许投下一件或收工', () => {
-  const source = device('source', 'IN'),
-    sink = device('sink', 'OUT', 1.1, 0),
-    arm = device('robot', 'ARM', 0.55, 1.22);
-  source.width = sink.width = 1.1;
-  source.depth = sink.depth = 0.8;
-  source.palletCount = 1;
-  arm.scale = 1.6;
-  const p: Project = {
-    version: 1,
-    seed: 1,
-    name: '单盘回送',
-    order: 2,
-    devices: [source, sink, arm],
-    links: [[source.id, sink.id]],
-    circuits: [{ kind: 'pallet', stops: [sink.id, arm.id, source.id] }],
-  };
-  for (const d of p.devices) d.failure = 0;
-  const f = new Factory(parseProject(JSON.stringify(p)));
-  assert.deepEqual(f.layout.issues, []);
-  const withdrawals = new Set<number>();
-  while (!f.settled() && f.state.t < 140) {
-    const previousJob = f.state.units.ARM.job;
-    const issued = f.state.created;
-    f.tick();
-    f.check();
-    if (previousJob) assert.equal(f.state.created, issued);
-    if (f.state.units.ARM.job && f.state.units.IN.queue.some((part) => part.id < 0)) {
-      withdrawals.add(f.state.good);
-      assert.equal(f.state.trayPools!.IN.length, 0);
-      assert.equal(f.settled(), false);
-    }
+test('单盘回路中只有原盘回仓后才能再次投料', () => {
+  const p=closedLoopDemo();p.devices[0].palletCount=1;p.order=p.orders![0].quantity=2;
+  const f=acceptanceLine(p);let sawReturn=false;
+  while(f.state.t<500 && !f.settled()){
+    f.tick(); f.check();
+    if(f.state.good===1 && f.state.units['AGV-RT'].active?.id===-1){sawReturn=true; assert.equal(f.state.created,1);}
   }
-  assert.deepEqual([...withdrawals], [1, 2]);
-  assert.equal(f.settled(), true);
-  assert.equal(f.state.units.ARM.job, undefined);
-  assert.deepEqual(f.state.trayPools!.IN, [1]);
+  assert.ok(sawReturn && f.settled());
+  assert.deepEqual(f.state.trayPools!['IN-01'],[1]);
 });
 
 test('两道质检各自执行配置的返修上限，同件能经过两次独立返修和复检', () => {
@@ -122,23 +94,24 @@ test('两道质检各自执行配置的返修上限，同件能经过两次独�
       belt.width = 6;
       append(belt);
     }
-    const input = device('conveyor', 'IN-' + i),
-      output = device('conveyor', 'OUT-' + i),
+    const input = device('transfer', 'IN-' + i),
+      output = device('transfer', 'OUT-' + i),
       machine = device('cnc', 'M-' + i),
       qc = device('inspection', 'QC-' + i);
-    input.width = output.width = input.depth = output.depth = 0.6;
+    input.width = output.width = 0.6; input.depth = output.depth = 3.2; input.sorting=output.sorting=false;
     machine.width = 1.25;
     qc.width = 0.5;
     qc.depth = 0.9;
-    for (const d of [input, machine, qc, output]) append(d);
-    const x = (support(input, 0)[0] + support(output, 1)[0]) / 2;
-    const arm = device('robot', 'R-' + i, x, 1.22);
-    arm.scale = 1.6;
-    arm.yaw = 90;
-    p.devices.push(arm);
+    const spacer=device('conveyor','CV-M'+i); spacer.width=.6;
+    for (const d of [input, spacer, machine, qc, output]) append(d);
+    const x=support(output,1)[0]+.75;
+    const cart=device('agv','RT-'+i,x,1.2);
+    const dx=support(input,0)[0]-.75-x;
+    cart.route=[[0,0],[0,1.4],[dx,1.4],[dx,0]];
+    p.devices.push(cart);
     p.circuits!.push({
       kind: 'rework',
-      stops: [qc.id, output.id, arm.id, input.id, machine.id, qc.id],
+      stops: [qc.id, output.id, cart.id, input.id, spacer.id, machine.id, qc.id],
       station: machine.id,
       limit: 1,
       recoverable: 1,

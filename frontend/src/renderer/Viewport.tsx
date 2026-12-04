@@ -272,10 +272,9 @@ function Scene() {
   const markers = useMemo(() => {
     const lines = new T.Group();
     if (!paths) return lines;
-    for (const d of p.devices.filter((d) => productive(d) && d.kind !== 'robot' && d.kind !== 'agv')) {
+    for (const d of p.devices.filter((d) => productive(d) && d.kind !== 'agv')) {
       for (const output of [false, true]) {
         if ((output && d.kind === 'sink') || (!output && d.kind === 'source')) continue;
-        if (d.robotTended) continue;
         const stop = physical?.workStops[d.id];
         const fraction = output ? (stop?.outlet ?? 1) : (stop?.inlet ?? 0);
         const endpoint = new T.Vector3(...support(d, fraction)),
@@ -296,8 +295,6 @@ function Scene() {
       const bad = physical?.issues.some((issue) => issue.devices.includes(a) && issue.devices.includes(b));
       const from = new T.Vector3(...(joint?.exit ?? support(x, physical?.workStops[a]?.outlet ?? 1))),
         to = new T.Vector3(...(joint?.entry ?? support(y, physical?.workStops[b]?.inlet ?? 0)));
-      if (x.kind === 'robot') from.set(x.x, 0.55 * x.scale, x.z);
-      if (y.kind === 'robot') to.set(y.x, 0.55 * y.scale, y.z);
       for (const [device, position, color] of [
         [a, from, '#e69c48'],
         [b, to, '#62cfc3'],
@@ -367,12 +364,15 @@ function Scene() {
         overlay.add(body);
       });
     }
-    const features = ['source', 'conveyor', 'cnc', 'robot', 'inspection', 'agv', 'warehouse'];
+    const features = ['source', 'conveyor', 'cnc', '', 'inspection', 'agv', 'warehouse'];
     const final = last.pred.at(-1)!;
     for (const d of p.devices) {
-      const idx = features.indexOf(d.kind);
+      const feature = (k: string) => (k === 'transfer' ? 'conveyor' : k);
+      const idx = features.indexOf(feature(d.kind));
       if (idx < 0) continue;
-      const capacity = p.devices.filter((x) => x.kind === d.kind).reduce((s, x) => s + x.capacity, 0);
+      const capacity = p.devices
+        .filter((x) => feature(x.kind) === feature(d.kind))
+        .reduce((s, x) => s + x.capacity, 0);
       const congestion = T.MathUtils.clamp(final[idx + 1] / Math.max(1, capacity), 0, 1);
       const mark = new T.Mesh(
         new T.PlaneGeometry(d.width * d.scale * 1.8, d.depth * d.scale * 1.8),
@@ -470,42 +470,22 @@ function Scene() {
     const d = get().p.devices.find((n) => n.id === get().selected[0]);
     if (!d) return;
     const cart = d.kind === 'agv' ? motions.get(d.id)?.position : undefined;
-    const plans = Object.values(get().layout?.plans ?? {}).filter((p) => p.robot === d.id);
-    const cell = plans.find((p) => p.task === 'load' && p.cell);
     const target = new T.Vector3(cart?.x ?? d.x, d.height * d.scale * 0.45, cart?.z ?? d.z);
     const cam = orbit.current.object;
     let viewWidth = 0;
     const direction = new T.Vector3(4.5, 3.6, 5.4);
-    if (d.sorting && plans.length) {
-      const points = plans.flatMap((p) =>
-        p.cell ? [p.pick, p.place, p.cell.dock, p.cell.pivot] : [p.pick, p.place],
-      );
-      const bounds = new T.Box3().setFromPoints(points.map((p) => new T.Vector3(...p)));
-      bounds.getCenter(target);
-      target.y += 0.35;
-      viewWidth = bounds.getSize(new T.Vector3()).length() + 2;
-      direction.set(4.7, 6.4, 1.8);
-    } else if (cell?.cell) {
-      const bounds = new T.Box3().setFromPoints(
-        [cell.pick, cell.place, cell.cell.dock, cell.cell.pivot].map((p) => new T.Vector3(...p)),
-      );
-      bounds.getCenter(target);
-      target.y += 0.32;
-      viewWidth = bounds.getSize(new T.Vector3()).length() + 1.8;
-      const yaw = (get().p.devices.find((station) => station.id === cell.to)!.yaw * Math.PI) / 180;
-      direction.set(-2.7, 3.7, 4.1).applyAxisAngle(new T.Vector3(0, 1, 0), yaw);
+    if (d.kind === 'transfer') {
+      viewWidth = Math.hypot(d.width, d.depth) * d.scale + 3;
+      direction.set(4.7, 6.4, 2.4);
     }
-    if (d.sorting && viewWidth && cam instanceof T.PerspectiveCamera)
+    if (viewWidth && cam instanceof T.PerspectiveCamera)
       direction.setLength(
         viewWidth / (2 * Math.tan(T.MathUtils.degToRad(cam.fov / 2)) * Math.min(1, cam.aspect)),
       );
     cam.position.copy(target).add(direction);
     if (cam instanceof T.OrthographicCamera) {
       cam.zoom = viewWidth
-        ? Math.min(
-            (cam.right - cam.left) / viewWidth,
-            (cam.top - cam.bottom) / (d.sorting ? viewWidth * 0.8 : 3.3),
-          )
+        ? Math.min((cam.right - cam.left) / viewWidth, (cam.top - cam.bottom) / (viewWidth * 0.8))
         : 2.4;
       cam.updateProjectionMatrix();
     }
@@ -665,6 +645,7 @@ function Scene() {
         depth_encoding: 'THREE.RGBADepthPacking, nonlinear device depth; see projection matrix',
         camera_world: camera.matrixWorld.toArray(),
         projection: camera.projectionMatrix.toArray(),
+        semantic_schema: 'factory-transfer-v2',
         classes: [...Object.keys(specs), 'workpiece'],
         trays: [...(displayed?.trays.values() ?? [])].map((t) => ({ ...t, label: trayInstanceLabel(t.id) })),
         workpieces: [...(displayed?.parts.values() ?? [])].map((x) => ({
@@ -676,15 +657,6 @@ function Scene() {
           id: d.id,
           kind: d.kind,
           world: motions.get(d.id)?.matrixWorld.toArray(),
-          joints:
-            d.kind === 'robot'
-              ? Array.from({ length: 6 }, (_, j) => {
-                  const axis = ['y', 'z', 'z', 'y', 'z', 'y'][j] as 'y' | 'z';
-                  return (
-                    ((motions.get(d.id)?.getObjectByName('joint' + j)?.rotation[axis] ?? 0) * 180) / Math.PI
-                  );
-                })
-              : undefined,
         })),
         project: p,
         observation: s.obs,

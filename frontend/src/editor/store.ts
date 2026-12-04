@@ -217,7 +217,7 @@ export function change(fn: (p: Project) => void) {
     const cells = sortingCells(p);
     for (const order of p.orders ?? []) {
       for (const [id, to] of Object.entries(order.sortDestinations ?? {}))
-        if (!cells.some((c) => c.robot.id === id && c.lanes.some((l) => l.id === to))) {
+        if (!cells.some((c) => c.station.id === id && c.lanes.some((l) => l.id === to))) {
           delete order.sortDestinations![id];
           notify(order.id + ' 已移除 ' + id + ' 的指定去向，恢复自动分拣');
         }

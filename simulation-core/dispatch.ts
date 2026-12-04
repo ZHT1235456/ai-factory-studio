@@ -2,7 +2,7 @@ import { Factory, orderCounts, WINDOW, type Action } from './engine';
 import { cem, constrainForecast, predict, rollout, type ForecastLimit, type Weights } from './model';
 import { layoutContext } from './layoutContext';
 import { edgeKey } from './layout';
-import { machineTendingDemo, scheduledOrders, transportLinks, type Device } from './project';
+import { closedLoopDemo, scheduledOrders, transportLinks, type Device } from './project';
 import { driveLabel, type StationRates } from './stationRates';
 
 export interface Decision {
@@ -35,19 +35,6 @@ export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
   const paths = f.productionRoutes;
   const orders = scheduledOrders(f.p).map((order) => ({ ...order, ...orderCounts(f.p, f.state, order.id) }));
   const pallets = f.nodes.reduce((n, d) => n + (d.palletCount ?? 0), 0);
-  const reservations = new Map<number, { robot: string; to: string }>();
-  for (const { id } of f.nodes) {
-    const u = f.state.units[id];
-    const job = u.job;
-    if (!job || job.retreat) continue;
-    const src = f.state.units[job.from],
-      dst = f.state.units[job.to];
-    if (
-      u.active?.id === job.partId ||
-      (src.active?.id === job.partId && !src.stopped && !src.repair && !dst.stopped && !dst.repair)
-    )
-      reservations.set(job.partId, { robot: id, to: job.to });
-  }
   return Array.from({ length: horizon }, (_, i) => {
     const span = (i + 1) * WINDOW;
     const open = new Set(
@@ -72,10 +59,8 @@ export function forecastLimits(f: Factory, horizon: number): ForecastLimit[] {
         const route = part.nextStops ?? [];
         const order = part.order ?? orders[0].id;
         const reachable = perOrder.get(order) ?? all;
-        const reservation = reservations.get(part.id);
         if (
-          (reservation && !open.has(reservation.robot)) ||
-          !reachable.has(route.at(-1) ?? reservation?.to ?? id) ||
+          !reachable.has(route.at(-1) ?? part.transferTo ?? id) ||
           route.some((to, i) => !open.has(to) || !paths.physical.has(edgeKey(i ? route[i - 1] : id, to)))
         )
           continue;
@@ -112,15 +97,11 @@ function stationCandidates(f: Factory) {
     upstream.get(to)!.add(from);
   };
   for (const [a, b] of transportLinks(f.p)) if (f.layout.edges[edgeKey(a, b)]) connect(a, b);
-  for (const plan of Object.values(f.layout.plans)) {
-    connect(plan.from, plan.robot);
-    connect(plan.robot, plan.to);
-  }
   const load = (id: string) => {
     const u = f.state.units[id];
     return u.stopped || u.repair || f.layout.obstructed.includes(id)
       ? Infinity
-      : Number(!!u.active || !!u.job) + u.queue.length;
+      : Number(!!u.active) + u.queue.length;
   };
   const outletLoad = (id: string) => Math.min(...Array.from(downstream.get(id) ?? [], load));
   const clear: StationRates = {},
@@ -137,9 +118,9 @@ function stationCandidates(f: Factory) {
       pace[d.id] = hold[d.id];
       continue;
     }
-    if (d.kind === 'robot') {
-      // The nominal trajectory already meets the joint-speed ceiling.
-      if (pressure >= 1 && !f.state.units[d.id].job) hold[d.id] = 0.85;
+    if (d.kind === 'transfer') {
+      // The powered rollers and cross chains limit the speed of a loaded stroke.
+      if (pressure >= 1 && !f.state.units[d.id].active) hold[d.id] = 0.85;
       pace[d.id] = hold[d.id] ?? 1;
       continue;
     }
@@ -149,7 +130,7 @@ function stationCandidates(f: Factory) {
     const u = f.state.units[d.id];
     const incoming = [...(upstream.get(d.id) ?? [])].some((id) => {
       const input = f.state.units[id];
-      return !input.stopped && !input.repair && (!!input.active || !!input.job || input.queue.length > 0);
+      return !input.stopped && !input.repair && (!!input.active || input.queue.length > 0);
     });
     // A carrier with an assigned return or rework destination can only use that specific outlet.
     const target = u.active?.nextStops?.[0];
@@ -350,7 +331,7 @@ export function controlledTick(f: Factory, w: Weights, context: number[], clock:
     }
   }
 }
-export function acceptanceLine(p = machineTendingDemo()) {
+export function acceptanceLine(p = closedLoopDemo()) {
   for (const d of p.devices) {
     d.failure = 0;
     d.quality = 1;

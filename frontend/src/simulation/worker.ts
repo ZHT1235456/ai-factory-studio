@@ -150,8 +150,8 @@ function load(p: Project, keep = false) {
   const old = sim;
   orderConfirmed = keep && orderConfirmed;
   sim = new Factory(p);
-  const cells = sortingCells(p).flatMap(({ robot, lanes }) => [robot, ...lanes]);
-  const other = sim.nodes.filter((d) => ['cnc', 'robot', 'agv', 'inspection'].includes(d.kind));
+  const cells = sortingCells(p).flatMap(({ station, lanes }) => [station, ...lanes]);
+  const other = sim.nodes.filter((d) => ['cnc', 'transfer', 'agv', 'inspection'].includes(d.kind));
   timelineStations = [...new Set([...cells, ...other].map((d) => d.id))].slice(0, 5);
   weights = override?.weights ?? (usesCirculation(p) ? loopWeights : baseWeights);
   preview = new Factory(sim.p, undefined, sim.layout);
@@ -182,16 +182,13 @@ function load(p: Project, keep = false) {
             d.depth,
             d.height,
             d.scale,
-            d.joints,
-            d.travel,
             d.route,
             d.section,
             d.palletCount,
-            d.robotTended,
+            d.finishBore,
             d.frontFace,
-            d.backFace,
             d.sorting,
-            d.kind === 'robot' ? d.cycle : 0,
+            d.kind === 'transfer' ? d.cycle : 0,
           ]),
         ]);
       if (physical(old.p) !== physical(p)) throw Error('布局或运动范围变化');

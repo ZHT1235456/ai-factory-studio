@@ -7,12 +7,16 @@ import { carrierRadius, carrierSeat, partHalfHeight, partRadius, support } from 
 import { layoutContext } from '../simulation-core/layoutContext';
 import { compileLayout } from '../simulation-core/layout';
 import { beltLimit, beltPoint, planarDistance } from '../simulation-core/materialFlow';
-import { device, machineTendingDemo, type Device, type Project } from '../simulation-core/project';
+import { device, closedLoopDemo, type Device, type Project } from '../simulation-core/project';
 import { sceneState } from '../simulation-core/sceneState';
 
 test('示范线整单运行与反序停机重启时，机床入口和积放段每帧都给托盘留出 120 mm', () => {
   for (const reverse of [false, true]) {
-    const p = machineTendingDemo();
+    const p = closedLoopDemo();
+    // Keep the inlet under load long enough to force a carrier to stop at the clearance limit.
+    p.autoDispatch = false;
+    p.devices.find((d) => d.kind === 'source')!.cycle = 3;
+    p.devices.find((d) => d.id === 'CNC-01')!.cycle = 42;
     if (reverse) p.devices.reverse();
     const f = new Factory(p),
       context = layoutContext(p, f.layout),
@@ -24,7 +28,7 @@ test('示范线整单运行与反序停机重启时，机床入口和积放段�
     for (let t = 0; t < 1800 && !f.settled(); t++) {
       const cnc = f.state.units['CNC-01'],
         belt = f.state.units['CV-01'];
-      if (reverse && !stoppedAt && cnc.queue.length && belt.queue.length) {
+      if (reverse && !stoppedAt && cnc.active && belt.active) {
         f.setStopped('CNC-01', true);
         stoppedAt = t;
       }
@@ -51,7 +55,10 @@ test('示范线整单运行与反序停机重启时，机床入口和积放段�
       }
     }
     assert.equal(f.state.good, 20);
-    assert.ok(f.settled() && gated && sampleCount > 100 && minimum < 0.121);
+    assert.ok(
+      f.settled() && gated && sampleCount > 100 && minimum < 0.121,
+      JSON.stringify({ reverse, settled: f.settled(), gated, sampleCount, minimum, stoppedAt }),
+    );
     if (reverse) assert.ok(stoppedAt > 0);
   }
 });
@@ -65,7 +72,7 @@ function dock(a: Device, b: Device, gap = 0) {
 }
 
 test('恢复旧版已经靠在一起的快照时，后件原地等候，前件移开后按原编号交付', () => {
-  const p = machineTendingDemo(),
+  const p = closedLoopDemo(),
     f = new Factory(p);
   const context = layoutContext(p, f.layout),
     clock = windowClock(f, weights);

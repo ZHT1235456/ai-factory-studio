@@ -26,9 +26,8 @@ const groups: [string, Metric[]][] = [
       ['WIP', '全线在制品', '件'],
       ['meanQueueAge', '每件在制品平均排队时长', '秒'],
       ['sourceQueue', '供给站占用', '件', 'source'],
-      ['conveyorQueue', '输送带占用', '件', 'conveyor'],
+      ['conveyorQueue', '输送与移载占用', '件', 'conveyor'],
       ['cncQueue', '机床占用', '件', 'cnc'],
-      ['robotQueue', '机械臂占用', '件', 'robot'],
       ['inspectionQueue', '质检站占用', '件', 'inspection'],
       ['agvQueue', '搬运车占用', '件', 'agv'],
       ['storeQueue', '立库占用', '件', 'warehouse'],
@@ -112,7 +111,10 @@ export function ForecastMetrics({ rows, devices }: { rows: number[][] | null; de
                     </th>
                     {[0, 1, 2, 3].map((i) => (
                       <td key={i}>
-                        {kind && !devices.some((d) => d.kind === kind)
+                        {kind &&
+                        !devices.some(
+                          (d) => d.kind === kind || (kind === 'conveyor' && d.kind === 'transfer'),
+                        )
                           ? '—'
                           : key === 'machines' && rows
                             ? rows[i][17].toFixed(0)

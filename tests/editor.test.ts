@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { machineTendingDemo } from '../simulation-core/project';
+import { closedLoopDemo } from '../simulation-core/project';
 
 // These editor operations post a reload to a worker. Only the project they send is under test here.
 Object.defineProperty(globalThis, 'Worker', { value: class { postMessage() {} } });
 const { adopt, duplicate, get, set, undo } = await import('../frontend/src/editor/store');
 
 test('复制完整产线时保留空盘回路、返修工位和内部连接，撤销和重做均可还原', () => {
-  const p = machineTendingDemo();
+  const p = closedLoopDemo();
   const selected = [...new Set(p.circuits!.flatMap((c) => c.stops))];
   adopt(p);
   set({ selected });
@@ -31,7 +31,7 @@ test('复制完整产线时保留空盘回路、返修工位和内部连接，�
 });
 
 test('复制超出坐标上限时保留原项目、选区和撤销栈', () => {
-  const p = machineTendingDemo();
+  const p = closedLoopDemo();
   const d = p.devices[0];
   d.x = 500;
   adopt(p);

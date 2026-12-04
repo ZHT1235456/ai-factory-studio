@@ -20,7 +20,7 @@ import {
   support,
 } from '../simulation-core/geometry';
 import { compileLayout } from '../simulation-core/layout';
-import { demo, device, machineTendingDemo, type Device } from '../simulation-core/project';
+import { demo, device, closedLoopDemo, type Device } from '../simulation-core/project';
 import { sceneState } from '../simulation-core/sceneState';
 
 function asset(d: Device) {
@@ -38,7 +38,7 @@ function asset(d: Device) {
 
 test('窄输送段允许裸件通过，宽托盘停在上游，弯带同时校验两端净宽', () => {
   for (const withTray of [true, false]) {
-    const p = machineTendingDemo();
+    const p = closedLoopDemo();
     if (!withTray) {
       delete p.devices[0].palletCount;
       delete p.circuits;
@@ -165,7 +165,7 @@ test('装配工作台通道有实物承托，压头只在工件停稳后接触�
     for (let i = 0; i <= 250; i++) {
       const progress = i / 250,
         point = stationPoint(d, progress);
-      animate({ progress, hasCarrier, position: [0, 0], joints: [], aperture: 1, phase: '' });
+      animate({ progress, hasCarrier, position: [0, 0], phase: '' });
       const face = point[1] + partHalfHeight + (hasCarrier ? carrierSeat : 0);
       assert.ok(ram.position.y * sy >= face - 1e-8);
       if (assemblyPress(progress) > 0) assert.ok(Math.abs(point[0]) < 1e-8);

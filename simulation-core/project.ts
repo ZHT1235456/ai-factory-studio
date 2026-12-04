@@ -1,7 +1,8 @@
+import { upgradeTransferProject } from './upgradeTransferProject';
 export const specs = {
   source: ['原料供给站', 'IN', '物流', 2.2, 1.7, 1.6, 7, 0.5],
   cnc: ['数控加工中心', 'CNC', '加工', 3.2, 2.25, 2.6, 13, 14],
-  robot: ['六轴机械臂', 'RB', '加工', 1.65, 1.65, 2.15, 4, 3.5],
+  transfer: ['顶升移载台', 'TR', '物流', 1.4, 4.8, 0.92, 4, 1.3],
   conveyor: ['工业传送带', 'CV', '物流', 4, 0.9, 0.92, 3, 0.8],
   agv: ['自主搬运车', 'AGV', '物流', 1.5, 0.9, 0.62, 4, 1.2],
   inspection: ['视觉质检站', 'QC', '加工', 1.65, 1.35, 1.9, 5, 1.4],
@@ -48,13 +49,10 @@ export interface Device {
   quality: number;
   mass: number;
   friction: number;
-  travel: number;
-  joints: number[];
   route: Point[];
   section: Section;
   palletCount?: number;
-  robotTended?: boolean;
-  backFace?: boolean;
+  finishBore?: boolean;
   frontFace?: boolean;
   sorting?: boolean;
 }
@@ -81,21 +79,21 @@ export interface Project {
   autoDispatch?: boolean;
 }
 export type OrderPlan = Pick<Project, 'order' | 'orders'>;
-// On a machining cell the outfeed is shared by completed work. Only the incoming blanks are sorted.
 export function sortingCells(p: Project) {
-  return p.devices.filter(d => d.kind === 'robot' && d.sorting).map(robot => {
-    const direct = new Set(p.links.filter(([from]) => from === robot.id).map(([,to]) => to));
-    const outputs = p.devices.filter(d => direct.has(d.id) && productive(d) && d.kind !== 'robot');
-    const machines = outputs.filter(d => d.robotTended);
-    return {robot, lanes: machines.length ? machines : outputs};
-  });
+  return p.devices
+    .filter((d) => d.kind === 'transfer' && d.sorting)
+    .map((station) => {
+      const direct = new Set(p.links.filter(([from]) => from === station.id).map(([, to]) => to));
+      return { station, lanes: p.devices.filter((d) => direct.has(d.id) && productive(d)) };
+    });
 }
 export function validateSortDestinations(p: Project, orders: WorkOrder[]) {
   const cells = sortingCells(p);
-  for (const o of orders) for (const [robot, lane] of Object.entries(o.sortDestinations ?? {})) {
-    if (!cells.some(c => c.robot.id === robot && c.lanes.some(d => d.id === lane)))
-      throw Error(o.id + ' 的分拣去向未连接：' + robot + ' → ' + lane);
-  }
+  for (const o of orders)
+    for (const [id, lane] of Object.entries(o.sortDestinations ?? {})) {
+      if (!cells.some((c) => c.station.id === id && c.lanes.some((d) => d.id === lane)))
+        throw Error(o.id + ' 的分拣去向未连接：' + id + ' → ' + lane);
+    }
 }
 export function scheduledOrders(p: OrderPlan): WorkOrder[] {
   return p.orders?.length
@@ -118,7 +116,7 @@ export const productive = (d: Device) =>
 export const colorFor = (k: Kind) =>
   (
     ({
-      robot: '#ed812b',
+      transfer: '#657c86',
       agv: '#168d90',
       warehouse: '#3e637f',
       rack: '#3e637f',
@@ -150,14 +148,13 @@ export function device(kind: Kind, id: string, x = 0, z = 0, group: string = spe
     material: '喷漆钢',
     cycle,
     kw,
-    capacity: kind === 'warehouse' ? 8 : kind === 'conveyor' ? 4 : 2,
+    ...(kind === 'transfer' ? { sorting: true } : {}),
+    capacity: kind === 'transfer' ? 1 : kind === 'warehouse' ? 8 : kind === 'conveyor' ? 4 : 2,
     failure: kind === 'cnc' ? 0.014 : 0.001,
     repair: 20,
     quality: kind === 'inspection' ? 0.978 : 1,
     mass: kind === 'cnc' ? 3200 : 100,
     friction: 0.6,
-    travel: 160,
-    joints: [0, 18, -34, 0, 18, 0],
     route:
       kind === 'agv'
         ? [
@@ -176,7 +173,7 @@ export function demo(): Project {
     ['conveyor', 'CV-01', -4.55, -0.75, '原料与输送'],
     ['cnc', 'CNC-01', -2.5, -2.43, '柔性加工单元'],
     ['cnc', 'CNC-02', 1.1, -2.43, '柔性加工单元'],
-    ['robot', 'RB-01', -0.7, 0.12, '柔性加工单元'],
+    ['conveyor', 'CV-LINK', -0.7, -0.75, '柔性加工单元'],
     ['conveyor', 'CV-02', 3.15, -0.75, '原料与输送'],
     ['inspection', 'QC-01', 5.325, -0.75, '质量与出库'],
     ['warehouse', 'AS-01', 3.75, 4.25, '质量与出库'],
@@ -196,10 +193,9 @@ export function demo(): Project {
   for (const d of devices) {
     if (d.kind === 'conveyor') d.width = 2.7;
     if (d.kind === 'warehouse' || d.kind === 'sink') d.yaw = 180;
-    if (d.kind === 'robot') {
-      d.scale = 1.45;
-      d.yaw = 90;
-    }
+    if (d.id === 'CV-LINK') d.width = 2.2;
+    if (d.id === 'CNC-01') Object.assign(d, { name: '正面锪平中心', frontFace: true });
+    if (d.id === 'CNC-02') Object.assign(d, { name: '内孔精镗中心', finishBore: true });
   }
   devices.find((d) => d.id === 'AGV-01')!.route = [
     [0, 0],
@@ -215,8 +211,8 @@ export function demo(): Project {
     links: [
       ['IN-01', 'CV-01'],
       ['CV-01', 'CNC-01'],
-      ['CNC-01', 'RB-01'],
-      ['RB-01', 'CNC-02'],
+      ['CNC-01', 'CV-LINK'],
+      ['CV-LINK', 'CNC-02'],
       ['CNC-02', 'CV-02'],
       ['CV-02', 'QC-01'],
       ['QC-01', 'AGV-01'],
@@ -255,7 +251,7 @@ export function closedLoopDemo(): Project {
         'IN-01',
         'CV-01',
         'CNC-01',
-        'RB-01',
+        'CV-LINK',
         'CNC-02',
         'CV-02',
         'QC-01',
@@ -266,102 +262,94 @@ export function closedLoopDemo(): Project {
   ];
   return p;
 }
-export function machineTendingDemo(): Project {
-  const p = closedLoopDemo();
-  p.name = '精密加工示范线';
-  const machine = p.devices.find((d) => d.id === 'CNC-02')!;
-  machine.robotTended = true;
-  machine.backFace = true;
-  machine.name = '背面内孔倒角中心';
-  Object.assign(p.devices.find((d) => d.id === 'CNC-01')!, { name: '正面加工中心', frontFace: true });
-  machine.z = -3.1;
-  const arm = p.devices.find((d) => d.id === 'RB-01')!;
-  arm.name = '六轴工业机器人';
-  arm.x = -0.28;
-  arm.z = 0.1;
-  arm.yaw = 0;
-  arm.joints = [0, -20, -64, 0, -80, 0];
-  arm.scale = 1.75;
-  const belt = p.devices.find((d) => d.id === 'CV-02')!;
-  belt.width = 3.4;
-  belt.x = 2.8;
-  p.links = p.links.filter(([a, b]) => !(a === machine.id && b === belt.id));
-  p.links.push([machine.id, arm.id], [arm.id, belt.id]);
-  const repair = p.circuits!.find((c) => c.kind === 'rework')!;
-  repair.stops.splice(repair.stops.indexOf(machine.id) + 1, 0, arm.id);
-  return p;
-}
 export function sortingDemo(): Project {
-  const p = machineTendingDemo(),
+  const p = closedLoopDemo(),
     get = (id: string) => p.devices.find((d) => d.id === id)!;
-  p.name = '精密加工示范线 · 双线分拣';
+  p.name = '精密加工示范线 · 双线移载';
   p.orders![0].due = 2100;
-  const first = get('CNC-02'),
-    arm = get('RB-01');
-  Object.assign(first, { name: 'A 线 · 背面内孔倒角', group: 'A 线 · 精加工', cycle: 72 });
-  const second = {
-    ...copy(first),
-    id: 'CNC-03',
-    name: 'B 线 · 背面内孔倒角',
-    group: 'B 线 · 精加工',
-    color: '#9aafb9',
-    x: -1.66,
-    z: 3.3,
-    yaw: 180,
-  };
-  p.devices.push(second);
-  Object.assign(arm, { name: '共享分拣机器人', sorting: true });
-  p.links.push([arm.id, second.id], [second.id, arm.id]);
-  Object.assign(get('SF-02'), { x: -3.65, z: 1.72, yaw: 90 });
-  for (const id of ['OUT-01', 'AS-01', 'AGV-RT']) get(id).z += 4;
+  Object.assign(get('CV-LINK'), { name: '移载台进料带', x: -1.15, width: 1.3 });
+  const belt = (id: string, name: string, x: number, z: number, width: number, group: string) =>
+    Object.assign(device('conveyor', id, x, z, group), { name, width });
+  const table = (id: string, name: string, x: number, sorting: boolean) =>
+    Object.assign(device('transfer', id, x, -0.75, '分流与汇流'), { name, sorting });
+  p.devices.push(table('TR-01', '顶升链分流台', 0.2, true), table('TR-02', '出料汇流台', 5.4, false));
+  const downstream = p.links.filter(([from]) => ['CV-02', 'QC-01', 'AGV-01', 'AS-01'].includes(from));
+  p.links = [
+    ['IN-01', 'CV-01'],
+    ['CV-01', 'CNC-01'],
+    ['CNC-01', 'CV-LINK'],
+    ['CV-LINK', 'TR-01'],
+    ['TR-02', 'CV-02'],
+    ...downstream,
+  ];
+  for (const [index, line] of ['A', 'B'].entries()) {
+    const group = line + ' 线 · 精加工',
+      z = -0.75 + (index ? 2 : -2);
+    const machine = index ? device('cnc', 'CNC-03') : get('CNC-02');
+    Object.assign(machine, {
+      x: 2.7,
+      z: z - 1.68,
+      yaw: 0,
+      cycle: 72,
+      group,
+      name: line + ' 线 · 内孔精镗',
+      finishBore: true,
+    });
+    if (index) p.devices.push(machine);
+    const input = belt(line + '-IN', line + ' 线进料', 1.45, z, 1.1, group);
+    const out = belt(line + '-OUT', line + ' 线出料', 4.05, z, 1.3, group);
+    p.devices.push(input, out);
+    p.links.push(['TR-01', input.id], [input.id, machine.id], [machine.id, out.id], [out.id, 'TR-02']);
+  }
+  const shift = 4.3;
+  for (const id of ['CV-02', 'QC-01', 'AGV-01', 'AS-01', 'OUT-01', 'AGV-RT']) get(id).x += shift;
+  for (const id of ['AS-01', 'OUT-01', 'AGV-RT']) get(id).z += 4;
   get('AGV-01').route.at(-1)![1] += 4;
+  for (const waypoint of get('AGV-RT').route.slice(1)) waypoint[0] -= shift;
   get('AGV-RT').route.at(-1)![1] -= 4;
+  Object.assign(get('SF-02'), { x: -5.5, z: 2.4 });
+  for (const d of p.devices) if (['frame', 'pipe', 'light', 'vent'].includes(d.kind)) d.z -= 2;
+  const rework = p.circuits!.find((c) => c.kind === 'rework')!;
+  const at = rework.stops.indexOf('CNC-02');
+  rework.stops.splice(at, 1, 'TR-01', 'A-IN', 'CNC-02', 'A-OUT', 'TR-02');
   return p;
 }
 export function crossLineDemo(): Project {
-  const arm = device('robot', 'RB-01', 0, 0, '共享分拣单元');
-  Object.assign(arm, {
-    sorting: true,
-    scale: 1.75,
-    yaw: 45,
-    joints: [0, -20, -64, 0, -80, 0],
-    name: '双来料分拣机器人',
-  });
+  const station = Object.assign(device('transfer', 'TR-01', 0, 0, '移载单元'), { name: '双进双出移载台' });
   const p: Project = {
     version: 1,
-    name: '双来料分拣示范线',
+    name: '双来料移载示范线',
     seed: 609,
     order: 12,
     autoDispatch: true,
-    devices: [arm],
+    devices: [station],
     links: [],
     orders: [],
   };
-  for (const [index, line] of ['A', 'B'].entries()) {
-    const id = '0' + (index + 1),
-      lane = line + ' 线',
-      vertical = index === 1;
-    const add = (kind: Kind, prefix: string, axis: number) => {
-      const d = device(kind, prefix + id, vertical ? 0 : axis, vertical ? -axis : 0, lane);
-      d.yaw = vertical ? 90 : 0;
-      d.name = lane + ' · ' + d.name;
+  for (const [i, line] of ['A', 'B'].entries()) {
+    const suffix = '0' + (i + 1),
+      group = line + ' 线',
+      z = i ? 2 : -2;
+    const add = (kind: Kind, id: string, x: number) => {
+      const d = device(kind, id + suffix, x, z, group);
+      d.name = group + ' · ' + d.name;
       if (kind === 'conveyor') d.width = 3;
       p.devices.push(d);
-      return d;
+      return d.id;
     };
-    const input = add('source', 'IN-', -5.6),
-      feed = add('conveyor', 'FEED-', -3),
-      out = add('conveyor', 'LANE-', 3);
-    const qc = add('inspection', 'QC-', 5.325),
-      sink = add('sink', 'OUT-', 7.2);
-    p.links.push([input.id, feed.id], [feed.id, arm.id], [arm.id, out.id], [out.id, qc.id], [qc.id, sink.id]);
+    const input = add('source', 'IN-', -4.8),
+      feed = add('conveyor', 'FEED-', -2.2),
+      out = add('conveyor', 'LANE-', 2.2);
+    const qc = add('inspection', 'QC-', 4.525),
+      sink = add('sink', 'OUT-', 6.4);
+    p.links.push([input, feed], [feed, station.id], [station.id, out], [out, qc], [qc, sink]);
     p.orders!.push({
       id: 'WO-' + line,
       quantity: 6,
-      release: index * 12,
+      release: i * 12,
       due: 500,
-      priority: index + 1,
-      sortDestinations: { [arm.id]: out.id },
+      priority: i + 1,
+      sortDestinations: { [station.id]: out },
     });
   }
   return p;
@@ -413,6 +401,7 @@ export function parseProject(text: string): Project {
     !Number.isInteger(p.order)
   )
     throw Error('无效的项目、随机种子或订单');
+  if (upgradeTransferProject(p)) return parseProject(JSON.stringify(p));
   const ids = new Set<string>();
   if (p.autoDispatch !== undefined && typeof p.autoDispatch !== 'boolean') throw Error('自动调度设置无效');
   if (p.orders !== undefined) {
@@ -455,34 +444,23 @@ export function parseProject(text: string): Project {
       ['quality', 0, 1],
       ['mass', 0.01, 50000],
       ['friction', 0, 2],
-      ['travel', 1, 180],
     ] as const)
       if (!bounded(d[key], min, max)) throw Error(d.id + ' 参数超出范围 ' + key);
     if (
       !Number.isInteger(d.capacity) ||
-      !Array.isArray(d.joints) ||
-      d.joints.length !== 6 ||
-      d.joints.some((n) => !bounded(n, -180, 180)) ||
       !Array.isArray(d.route) ||
       d.route.length > 128 ||
       d.route.some((q) => !Array.isArray(q) || q.length !== 2 || q.some((n) => !bounded(n, -500, 500)))
     )
       throw Error('轨迹或缓冲区无效');
+    if (d.kind === 'transfer') d.capacity = 1;
     Object.assign(item, d);
-    if (d.sorting !== undefined && (d.kind !== 'robot' || typeof d.sorting !== 'boolean'))
-      throw Error('分拣模式仅适用于机械臂');
-    if (
-      d.frontFace !== undefined &&
-      (typeof d.frontFace !== 'boolean' || d.kind !== 'cnc' || (d.frontFace && d.robotTended))
-    )
-      throw Error(d.id + ' 的正面锪平工序需要辊道来料');
-    if (
-      d.backFace !== undefined &&
-      (typeof d.backFace !== 'boolean' || d.kind !== 'cnc' || (d.backFace && !d.robotTended))
-    )
-      throw Error(d.id + ' 的翻面工序需要外置工装');
-    if (d.robotTended !== undefined && (typeof d.robotTended !== 'boolean' || d.kind !== 'cnc'))
-      throw Error('外置单工装仅适用于数控加工中心');
+    for (const key of ['joints', 'travel', 'robotTended', 'backFace']) Reflect.deleteProperty(item, key);
+    if (d.sorting !== undefined && (d.kind !== 'transfer' || typeof d.sorting !== 'boolean'))
+      throw Error('分拣模式仅适用于顶升移载台');
+    for (const flag of [d.frontFace, d.finishBore])
+      if (flag !== undefined && (typeof flag !== 'boolean' || d.kind !== 'cnc'))
+        throw Error('加工工序需要数控机床');
     if (
       d.palletCount !== undefined &&
       (d.kind !== 'source' || !Number.isInteger(d.palletCount) || !bounded(d.palletCount, 0, 64))
@@ -520,7 +498,7 @@ export function parseProject(text: string): Project {
       const via = c.stops.slice(1, -1).map((id) => devices.get(id)!);
       if (c.kind === 'pallet') {
         if (first.kind !== 'sink' || last.kind !== 'source') throw Error('空盘回路应从出口通往供给站');
-        if (via.some((d) => !['conveyor', 'agv', 'robot', 'stacker', 'warehouse'].includes(d.kind)))
+        if (via.some((d) => !['conveyor', 'agv', 'transfer', 'stacker', 'warehouse'].includes(d.kind)))
           throw Error('空盘须沿输送或搬运设备回到供给站');
       } else if (c.kind === 'rework') {
         if (
@@ -569,7 +547,7 @@ export function randomProject(seed: number): Project {
     d.scale *= scale;
     d.route = d.route.map(([a, b]) => [a * scale, b * scale]);
     d.cycle = Math.max(1, Math.round(d.cycle * (0.66 + 0.78 * u())));
-    d.capacity += Math.floor(u() * 3);
+    if (d.kind !== 'transfer') d.capacity += Math.floor(u() * 3);
     d.failure *= u() * 2.2;
     d.quality = Math.max(0.86, d.quality - (d.kind === 'inspection' ? u() * 0.05 : 0));
     d.material = u() > 0.78 ? '铝合金' : '喷漆钢';

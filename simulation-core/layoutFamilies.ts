@@ -7,14 +7,14 @@ export const families = {
     'cnc',
     'two-cnc',
     'assembly',
-    'arm-cnc',
+    'transfer-cnc',
     'cart-qc',
     'parallel-cnc',
-    'arm-relay',
+    'transfer-relay',
     'merge-cnc',
     'demo',
   ],
-  validation: ['cnc-assembly', 'arm-inspection'],
+  validation: ['cnc-assembly', 'transfer-inspection'],
   test: ['parallel-inspected', 'relay-machining', 'cart-assembly'],
 } as const;
 export type Family = (typeof families)[keyof typeof families][number];
@@ -76,40 +76,36 @@ export function familyProject(family: Family | AuditFamily, seed: number, fault 
     return link(previous, align(add(kind, yaw), 0, outlet(previous)));
   };
   const sourceAt = (x: number, z: number, yaw = 0) => align(add('source', yaw), 1, [x, 0.935, z]);
-  // Moving right (+1) or left (-1), use a mirrored pair of calibrated pick/place locations.
-  const armAt = (pick: XYZ, sign: number) => {
-    const d = add('robot', sign * 90);
-    d.scale = 1.45;
-    d.x = pick[0] + sign * 1.1;
-    d.z = pick[2] + sign * 0.87;
-    return d;
-  };
-  const armTo = (prev: Device, kind: Kind, sign = 1) => {
-    const at = outlet(prev);
-    const arm = link(prev, armAt(at, sign));
-    return link(arm, align(add(kind, sign === 1 ? 0 : 180), 0, [at[0] + sign * 2.2, at[1], at[2]]));
+  const through = (prev: Device, kind: Kind) => {
+    const t = append(prev, 'transfer');
+    t.depth = 0.8;
+    return append(t, kind);
   };
   if (family === 'demo') Object.assign(p, demo(), { seed, order: 1000, name: family });
   else if (family === 'parallel-cnc' || family === 'parallel-inspected') {
-    const belt = align(add('conveyor', -90), 1, [0, 0.935, 0]);
-    link(align(add('source', -90), 1, support(belt, 0)), belt);
-    for (const sign of [1, -1]) {
-      const machine = armTo(belt, 'cnc', sign);
+    const table = append(append(sourceAt(-6, 0), 'conveyor'), 'transfer');
+    const [x, y, z] = outlet(table);
+    for (const offset of [-2, 2]) {
+      const belt = link(table, align(add('conveyor'), 0, [x, y, z + offset]));
+      const machine = append(belt, 'cnc');
       machine.cycle = 34;
-      const last = family === 'parallel-inspected' ? append(machine, 'inspection') : machine;
-      append(last, 'sink');
+      append(family === 'parallel-inspected' ? append(machine, 'inspection') : machine, 'sink');
     }
   } else if (family === 'merge-cnc' || family === 'merge-inspection') {
-    const belt = align(add('conveyor', -90), 0, [0, 0.935, 0]);
-    for (const sign of [1, -1]) {
-      const x = -sign * 2.2;
-      const machine = align(add('cnc', sign === 1 ? 0 : 180), 1, [x, 0.935, 0]);
-      const feed = align(add('conveyor', machine.yaw), 1, support(machine, 0));
-      link(align(add('source', machine.yaw), 1, support(feed, 0)), feed);
-      link(feed, machine);
-      link(link(machine, armAt([x, 0.935, 0], sign)), belt);
+    const table = add('transfer');
+    table.sorting = false;
+    const [x, y, z] = support(table, 0);
+    for (const offset of [-2, 2]) {
+      const last = align(add('conveyor'), 1, [x, y, z + offset]);
+      const machine = align(add('cnc'), 1, support(last, 0));
+      const belt = align(add('conveyor'), 1, support(machine, 0));
+      const at = support(belt, 0);
+      link(sourceAt(at[0], at[2]), belt);
+      link(belt, machine);
+      link(machine, last);
+      link(last, table);
     }
-    append(family === 'merge-inspection' ? append(belt, 'inspection') : belt, 'sink');
+    append(family === 'merge-inspection' ? append(table, 'inspection') : table, 'sink');
   } else {
     let d = append(sourceAt(-4, 0), 'conveyor');
     switch (family) {
@@ -125,15 +121,15 @@ export function familyProject(family: Family | AuditFamily, seed: number, fault 
       case 'cnc-assembly':
         d = append(append(append(d, 'cnc'), 'conveyor'), 'assembly');
         break;
-      case 'arm-cnc':
-        d = armTo(d, 'cnc');
+      case 'transfer-cnc':
+        d = through(d, 'cnc');
         break;
-      case 'arm-inspection':
-        d = append(armTo(d, 'cnc'), 'inspection');
+      case 'transfer-inspection':
+        d = append(through(d, 'cnc'), 'inspection');
         break;
-      case 'arm-relay':
+      case 'transfer-relay':
       case 'relay-machining':
-        d = armTo(armTo(d, 'conveyor'), family === 'arm-relay' ? 'conveyor' : 'cnc');
+        d = through(through(d, 'conveyor'), family === 'transfer-relay' ? 'conveyor' : 'cnc');
         if (family === 'relay-machining') d = append(d, 'inspection');
         break;
       case 'cart-qc':
@@ -143,7 +139,7 @@ export function familyProject(family: Family | AuditFamily, seed: number, fault 
         d = append(append(append(d, 'inspection'), 'agv'), 'assembly');
         break;
       case 'relay-assembly':
-        d = append(armTo(armTo(d, 'conveyor'), 'conveyor'), 'assembly');
+        d = append(through(through(d, 'conveyor'), 'conveyor'), 'assembly');
         break;
       case 'cart-cnc':
         d = append(append(append(d, 'agv'), 'conveyor'), 'cnc');
@@ -167,7 +163,7 @@ export function familyProject(family: Family | AuditFamily, seed: number, fault 
     d.scale *= scale;
     d.route = d.route.map(([a, b]) => [a * scale, b * scale]);
     d.cycle = Math.max(1, Math.round(d.cycle * (0.65 + 0.85 * u())));
-    d.capacity += Math.floor(u() * 3);
+    if (d.kind !== 'transfer') d.capacity += Math.floor(u() * 3);
     d.failure *= 0.3 + 1.8 * u();
     if (d.kind === 'inspection') d.quality -= u() * 0.06;
   }
