@@ -1,0 +1,489 @@
+{
+  "quantity": 20,
+  "randomFailures": false,
+  "yield": 1,
+  "controlWindow": 12,
+  "previousBaseline": "docs/verification/v0.9.0/sorting-trials.json",
+  "comparison": [
+    {
+      "seed": 609,
+      "previousJEPA": 1531,
+      "transferFixed": 1051,
+      "transferJEPA": 988
+    },
+    {
+      "seed": 412,
+      "previousJEPA": 1567,
+      "transferFixed": 1046,
+      "transferJEPA": 989
+    },
+    {
+      "seed": 809,
+      "previousJEPA": 1558,
+      "transferFixed": 1051,
+      "transferJEPA": 992
+    },
+    {
+      "seed": 531,
+      "previousJEPA": 1534,
+      "transferFixed": 1045,
+      "transferJEPA": 998
+    },
+    {
+      "seed": 731,
+      "previousJEPA": 1545,
+      "transferFixed": 1047,
+      "transferJEPA": 993
+    }
+  ],
+  "waitDefinition": "工件进入分流台后等待可用出口的累计仿真秒，扣除入料一拍。",
+  "parallelDefinition": "两个精加工工位同时持有工件且加工周期尚未结束的仿真秒。",
+  "trials": [
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1738,
+      "settled": true,
+      "end": 1785,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 1145,
+      "kWh": 8.461588992283755,
+      "forecastMAE": 0.08277616209144277,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1738,
+      "settled": true,
+      "end": 1785,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 1145,
+      "kWh": 8.461588992283753,
+      "forecastMAE": 0.08277616209144276,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1051,
+      "settled": true,
+      "end": 1140,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 8.05958777777838,
+      "forecastMAE": null,
+      "parallelSeconds": 676
+    },
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 988,
+      "settled": true,
+      "end": 1077,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 7.2080889421018375,
+      "forecastMAE": 0.21356936435677182,
+      "parallelSeconds": 773
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1824,
+      "settled": true,
+      "end": 1871,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 1237,
+      "kWh": 8.833079554361301,
+      "forecastMAE": 0.0541920181590496,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1824,
+      "settled": true,
+      "end": 1871,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 1237,
+      "kWh": 8.833079554361303,
+      "forecastMAE": 0.054192018159049615,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1046,
+      "settled": true,
+      "end": 1135,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 8.0118266666673,
+      "forecastMAE": null,
+      "parallelSeconds": 672
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 989,
+      "settled": true,
+      "end": 1076,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 7.404008068619615,
+      "forecastMAE": 0.17181127384990516,
+      "parallelSeconds": 812
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1768,
+      "settled": true,
+      "end": 1816,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 1211,
+      "kWh": 8.53071710401487,
+      "forecastMAE": 0.07062305516798854,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1768,
+      "settled": true,
+      "end": 1816,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 1211,
+      "kWh": 8.530717104014869,
+      "forecastMAE": 0.07062305516798854,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1051,
+      "settled": true,
+      "end": 1140,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 8.07677805555616,
+      "forecastMAE": null,
+      "parallelSeconds": 678
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 992,
+      "settled": true,
+      "end": 1079,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 7.4133933925142035,
+      "forecastMAE": 0.2384675198385654,
+      "parallelSeconds": 756
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1782,
+      "settled": true,
+      "end": 1829,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 1209,
+      "kWh": 8.621825663554608,
+      "forecastMAE": 0.06877632665938407,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1782,
+      "settled": true,
+      "end": 1829,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 1209,
+      "kWh": 8.62182566355461,
+      "forecastMAE": 0.06877632665938407,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1045,
+      "settled": true,
+      "end": 1134,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 8.037178611111727,
+      "forecastMAE": null,
+      "parallelSeconds": 676
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 998,
+      "settled": true,
+      "end": 1089,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 7.43082477584502,
+      "forecastMAE": 0.1868468369806505,
+      "parallelSeconds": 808
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1769,
+      "settled": true,
+      "end": 1816,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 1212,
+      "kWh": 8.52835510394062,
+      "forecastMAE": 0.08047168841295863,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1769,
+      "settled": true,
+      "end": 1816,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 1212,
+      "kWh": 8.476998173427733,
+      "forecastMAE": 0.07616503606940137,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1047,
+      "settled": true,
+      "end": 1136,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 8.067920000000576,
+      "forecastMAE": null,
+      "parallelSeconds": 701
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 993,
+      "settled": true,
+      "end": 1084,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 7.258946302269309,
+      "forecastMAE": 0.2290788616119933,
+      "parallelSeconds": 740
+    }
+  ],
+  "shortCycle": [
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "A-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 938,
+      "settled": true,
+      "end": 1027,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 20
+      },
+      "sortWait": 0,
+      "kWh": 4.920749830549517,
+      "forecastMAE": 0.4053862408150803,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "B-IN",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 938,
+      "settled": true,
+      "end": 1027,
+      "trays": 6,
+      "sorted": {
+        "B-IN": 20
+      },
+      "sortWait": 0,
+      "kWh": 4.892059245324955,
+      "forecastMAE": 0.4025853211171024,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "fixed",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 984,
+      "settled": true,
+      "end": 1073,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 4.826299722222961,
+      "forecastMAE": null,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 938,
+      "settled": true,
+      "end": 1027,
+      "trays": 6,
+      "sorted": {
+        "A-IN": 10,
+        "B-IN": 10
+      },
+      "sortWait": 0,
+      "kWh": 4.815429158700035,
+      "forecastMAE": 0.4055858711123938,
+      "parallelSeconds": 0
+    }
+  ]
+}
