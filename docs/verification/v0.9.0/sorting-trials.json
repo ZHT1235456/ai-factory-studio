@@ -1,0 +1,306 @@
+{
+  "quantity": 20,
+  "randomFailures": false,
+  "yield": 1,
+  "controlWindow": 12,
+  "waitDefinition": "来料交接就绪到机械臂预约成功的累计仿真秒，只计完成的正向分拣。",
+  "parallelDefinition": "两个精加工工位同时持有工件且加工周期尚未结束的仿真秒。",
+  "trials": [
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2898,
+      "settled": true,
+      "end": 2937,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 1600,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2854,
+      "settled": true,
+      "end": 2892,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 1660,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1531,
+      "settled": true,
+      "end": 1570,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 296,
+      "parallelSeconds": 212
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2921,
+      "settled": true,
+      "end": 2960,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 1632,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2852,
+      "settled": true,
+      "end": 2891,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 1670,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 412,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1567,
+      "settled": true,
+      "end": 1605,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 330,
+      "parallelSeconds": 231
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2972,
+      "settled": true,
+      "end": 3011,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 1663,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2891,
+      "settled": true,
+      "end": 2930,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 1676,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 809,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1558,
+      "settled": true,
+      "end": 1596,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 312,
+      "parallelSeconds": 223
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2989,
+      "settled": true,
+      "end": 3028,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 1675,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2830,
+      "settled": true,
+      "end": 2868,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 1639,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 531,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1534,
+      "settled": true,
+      "end": 1572,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 285,
+      "parallelSeconds": 192
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2980,
+      "settled": true,
+      "end": 3017,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 1676,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 2919,
+      "settled": true,
+      "end": 2958,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 1726,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 731,
+      "cycle": 72,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1545,
+      "settled": true,
+      "end": 1582,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 316,
+      "parallelSeconds": 217
+    }
+  ],
+  "shortCycle": [
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "CNC-02",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1575,
+      "settled": true,
+      "end": 1613,
+      "trays": 6,
+      "sorted": {
+        "CNC-02": 20
+      },
+      "sortWait": 359,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "CNC-03",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1542,
+      "settled": true,
+      "end": 1580,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 20
+      },
+      "sortWait": 414,
+      "parallelSeconds": 0
+    },
+    {
+      "seed": 609,
+      "cycle": 13,
+      "mode": "auto",
+      "good": 20,
+      "scrap": 0,
+      "delivery": 1347,
+      "settled": true,
+      "end": 1398,
+      "trays": 6,
+      "sorted": {
+        "CNC-03": 10,
+        "CNC-02": 10
+      },
+      "sortWait": 134,
+      "parallelSeconds": 0
+    }
+  ]
+}
