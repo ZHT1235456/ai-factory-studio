@@ -4,6 +4,7 @@ import { useStudio, send } from '../editor/store';
 import { useLab } from '../worldmodel/client';
 import { clock, Button } from '../editor/widgets';
 import { Chart } from './Chart';
+import vehicleReport from '../../../experiments/vehicle-jepa-cpu/metrics.json';
 export function Timeline({ collapse }: { collapse: () => void }) {
   const s = useStudio(),
     report = useLab((x) => x.report),
@@ -97,7 +98,7 @@ export function Timeline({ collapse }: { collapse: () => void }) {
           <div className="metric-summary">
             {s.metrics &&
               Object.entries({
-                吞吐量: s.metrics.throughput.toFixed(1) + ' 件/h',
+                吞吐量: s.metrics.throughput.toFixed(1) + (s.p.product === 'ev-assembly' ? ' 辆/h' : ' 件/h'),
                 利用率: (s.metrics.utilization * 100).toFixed(1) + '%',
                 平均等待: s.metrics.wait.toFixed(1) + ' s',
                 故障: s.metrics.faults + ' 次',
@@ -118,6 +119,17 @@ export function Timeline({ collapse }: { collapse: () => void }) {
             x={s.series.map((r) => r[0])}
             lines={[s.series.map((r) => r[1]), s.series.map((r) => r[2])]}
             labels={['在制品', '累计成品']}
+          />
+        </div>
+      ) : s.p.product === 'ev-assembly' ? (
+        <div className="chart-panel">
+          <div className="legend">
+            整车 JEPA 验证误差（辆） · 交付 / 待料 / 在制 · 第 {vehicleReport.best_epoch} 轮检查点
+          </div>
+          <Chart
+            x={vehicleReport.validation_curve.map((_, i) => i + 1)}
+            lines={[0, 1, 2].map((i) => vehicleReport.validation_curve.map((row) => row[i]))}
+            labels={['交付误差', '待料误差', '在制误差']}
           />
         </div>
       ) : (

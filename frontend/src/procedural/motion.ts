@@ -24,8 +24,11 @@ import {
   smooth,
 } from '../../../simulation-core/geometry';
 import type { DevicePose, VisiblePart } from '../../../simulation-core/sceneState';
+import { vehicleMesh } from './vehicleShape';
+import { bindVehicleCell } from './vehicleCell';
 
 export function bindMotion(model: T.Object3D, d: Device) {
+  if (d.vehicleRole) return bindVehicleCell(model);
   const node = (s: string) => model.getObjectByName(s);
   const drive = d.kind === 'agv' ? bindMecanum(model, d) : undefined;
   const feeder = d.kind === 'source' ? bindSource(model, d) : undefined;
@@ -98,6 +101,7 @@ export function workpieceLayer() {
   const group = new T.Group(),
     profiles = [blankGeometry(), blankGeometry(true), blankGeometry(false, true), blankGeometry(true, true)];
   const meshes = new Map<number, T.Mesh>();
+  const kitJigs = new Map<number, T.Mesh>();
   const ring = spacerGeometry();
   const carrierProfile = [
     [0.015, 0],
@@ -124,6 +128,11 @@ export function workpieceLayer() {
   );
   const trayMat = new T.MeshStandardMaterial({ color: '#eab34f', metalness: 0.5, roughness: 0.34 });
   function update(parts: Map<number, VisiblePart>, trays?: Map<number, VisiblePart>) {
+    for (const [id, jig] of kitJigs)
+      if (!parts.get(id)?.kitCarrier) {
+        group.remove(jig);
+        kitJigs.delete(id);
+      }
     for (const [id, m] of meshes)
       if (id < 0 ? !trays?.has(-id) : !parts.has(id)) {
         group.remove(m);
@@ -136,10 +145,13 @@ export function workpieceLayer() {
       finishMachined,
       frontMachined,
       thickness,
+      vehicleShape,carId,yaw,kitCarrier,
     } of parts.values()) {
       let m = meshes.get(id);
+      if(m && m.userData.shape!==vehicleShape){group.remove(m);meshes.delete(id);m=undefined;}
       if (!m) {
-        m = new T.Mesh(profiles[0], blankSteel);
+        m = vehicleShape?vehicleMesh(vehicleShape):new T.Mesh(profiles[0], blankSteel);
+        m.userData.shape=vehicleShape;
         m.name = '工件 #' + id;
         m.userData.part = id;
         m.castShadow = true;
@@ -148,6 +160,24 @@ export function workpieceLayer() {
         meshes.set(id, m);
       }
       m.userData.owner = owner;
+      if (vehicleShape) {
+        m.userData.carId = carId;
+        m.position.set(...point);
+        m.rotation.y = yaw ?? 0;
+        if (kitCarrier) {
+          let jig = kitJigs.get(id);
+          if (!jig) {
+            jig = vehicleMesh(vehicleShape, true);
+            jig.userData.part = id;
+            kitJigs.set(id, jig);
+            group.add(jig);
+          }
+          jig.userData.owner = owner;
+          jig.position.set(...kitCarrier.point);
+          jig.rotation.y = kitCarrier.yaw;
+        }
+        continue;
+      }
       m.geometry =
         thickness === undefined ? profiles[Number(!!frontMachined) + 2 * Number(!!finishMachined)] : ring;
       m.material = thickness === undefined ? blankSteel : spacerSteel;
@@ -180,6 +210,7 @@ export function workpieceLayer() {
       trayMat.dispose();
       group.clear();
       meshes.clear();
+      kitJigs.clear();
     },
   };
 }

@@ -98,6 +98,9 @@ def verify(exe, online):
                 live.get_by_text("当前快照 · 00:00:00").wait_for()
                 assert live.locator(".live-total strong").inner_text().strip() != "— 件"
                 checks["native_main_forecast"] = True
+                from ui_smoke import vehicle_workflow
+                vehicle_workflow(page)
+                checks["native_vehicle_line_and_checkpoint"] = True
                 expect(page.locator(".project-button")).to_contain_text("汽车变速器")
                 strip = page.get_by_role("region", name="隔圈分规格预测")
                 expect(strip).to_contain_text("3.70 mm")

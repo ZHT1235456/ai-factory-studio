@@ -1,14 +1,47 @@
 # AI Factory Studio
 
-AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工厂生产汽车变速器输入轴调整隔圈。用户可以下达工单、改建产线、跟踪每件产品，并从同一生产现场试算不同排程。桌面程序内置 23 类设备、Rapier 物理引擎和三套 JEPA 权重，支持离线运行。运行环境需要 WebGL 2 和系统 WebView2。[下载 Windows 桌面版](https://github.com/ZHT1235456/ai-factory-studio/releases/latest/download/AI-Factory-Studio.exe) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
+AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工程是一座纯电乘用车总装厂。用户可以下达生产工单，沿滑橇跟踪一辆车的装配，也可以停掉一条供料线，观察缺件如何影响交付。工作台用 JEPA 预测未来 48 秒的生产状态，并能从当前现场比较不同的节拍设置。桌面版内置 23 类设备、Rapier 物理引擎和四套 JEPA 权重，支持离线运行。运行环境需要 WebGL 2 和系统 WebView2。[下载 Windows 桌面版](https://github.com/ZHT1235456/ai-factory-studio/releases/latest/download/AI-Factory-Studio.exe) · [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 [阅读中文开发日志（PDF）](docs/development-log.pdf) · [LaTeX 源文件](docs/development-log.tex)
 
-![汽车变速器隔圈工作台，右侧按两种厚度显示未来 48 秒的预计出库量](docs/verification/v0.11.0/workspace.png)
+![纯电乘用车总装工厂。两排主线通过右侧回转滑橇连接，八条配套线从两侧送料](docs/verification/v0.12.0/vehicle-line.png)
 
-## 第一张隔圈工单
+## 运行整车总装工厂
 
-点「开工填单」，确认首单的 20 件 GS-350 和交期，选「下达并开工」。6 只托盘循环使用。供给站把环形毛坯放到托盘上，基准面预磨后，顶升移载台将其分送到 A、B 两条端面精磨线。换图号时，磨床占用 36 个仿真秒调整规格。两线汇流后，工件依次清洗、吹干、接触测厚。测得过厚的件经返磨回路复检，过薄或用尽返磨次数的件移入隔离区。只有验收合格才计入工单交付。[示例工程](examples/gearbox-spacers.aifactory)
+点「开工填单 → 下达并开工」。首单为 24 辆纯电乘用车。涂装车身上线后，依次铺设线束、安装仪表台和风挡，再与电驱底盘及动力电池包合装。装好座椅的车身随滑橇回转，在第二排工位合装车门、紧固四轮，经过电气、定位与制动、淋雨密封和整车终检后交付。现场有 14 道主线工序、8 组备料与顺序供料设备、一段回转输送和一个离线返修位，共 32 台生产设备。[整车工程文件](examples/ev-final-assembly.aifactory)
+
+在右侧点「总装工位与随车记录 → 推进到首辆装上车轮」，仿真会在首车完成四轮紧固时暂停。点「查看线上首车 → 定位这辆车」可近看车身、车门和车轮。「随车记录」保留八套模块的序列号，同一辆车返修、复检后仍能查到原装模块。
+
+![EV-00001 完成四轮紧固，下一辆车在相邻工位等候，车轮由侧向工装送入](docs/verification/v0.12.0/vehicle-built.png)
+
+要观察缺料，从空厂开工前在「配套供料」暂停动力电池包备料。下表用同一张 24 辆工单、种子 609 和固定节拍逐秒运行。每次交付时，八类模块各耗用一套，其中一套车轮为四只。
+
+| 运行条件 | 首辆交付 | 24 辆全部交付 |
+| --- | ---: | ---: |
+| 正常供料 | 450 s | 1520 s |
+| 开工时停电池备料，第 360 秒恢复 | 700 s | 1767 s |
+| 首车终检转离线返修，返回原工位复检 | 533 s | 1545 s |
+
+断供试验中，第一辆车在第 163 秒进入电池工位并开始等料。到第 360 秒，现场发出电池包 0 套，交车 0 辆。恢复后，原车继续装配，整单共使用 192 套有独立序号的模块。[逐次运行记录](docs/verification/v0.12.0/vehicle-trials.json) · [随车记录截图](docs/verification/v0.12.0/vehicle-traveler.png)
+
+### 整车 JEPA 的预测和调速
+
+右侧显示未来 48 秒预计交付辆数、平均待料车辆数和平均在制车辆数。点「世界模型 → 比较三种节拍」，可从同一张现场快照比较三组速度指令的预测与复演。开启自动调度后，每 12 个仿真秒重新选择指令。模型在 200 条仿真轨迹上做 CPU 训练和评估，按整条轨迹划分为 160 条训练、20 条验证、20 条测试。下表为独立测试集 2058 个窗口的平均绝对误差，单位为辆。车型尺寸、设备节拍及质检参数取自本示范工程。[训练记录](experiments/vehicle-jepa-cpu/metrics.json) · [节拍对照截图](docs/verification/v0.12.0/vehicle-jepa.png)
+
+| 方法 | 48 秒交付总数 | 平均待料数 | 平均在制数 |
+| --- | ---: | ---: | ---: |
+| 整车 JEPA | 0.094 | 0.180 | 0.195 |
+| 沿用最近交付量和当前在制、待料数 | 0.523 | 0.319 | 0.381 |
+
+```powershell
+node --import tsx scripts/generate-vehicles.ts .cache/vehicle-train.jsonl 200
+python world_model/train_vehicles.py .cache/vehicle-train.jsonl experiments/repeat-vehicle
+node --import tsx scripts/evaluate-vehicles.ts
+```
+
+## 变速器隔圈示例
+
+点左上角项目名，打开「变速器隔圈示例」。点「开工填单」，确认首单的 20 件 GS-350 和交期，选「下达并开工」。6 只托盘循环使用。供给站把环形毛坯放到托盘上，基准面预磨后，顶升移载台将其分送到 A、B 两条端面精磨线。换图号时，磨床占用 36 个仿真秒调整规格。两线汇流后，工件依次清洗、吹干、接触测厚。测得过厚的件经返磨回路复检，过薄或用尽返磨次数的件移入隔离区。只有验收合格才计入工单交付。[示例工程](examples/gearbox-spacers.aifactory)
 
 GS-350 和 GS-370 的名义厚度分别为 3.50 和 3.70 mm。Eaton 维修手册列出了按厚度选配输入轴隔圈的方法和规格。示范工厂自行设定外径 96 mm、内径 62 mm、厚度公差 ±0.012 mm 和量具误差范围 ±0.002 mm。点右侧「零件图与测厚记录」可切换图纸，点任一读数能查到同一工件的编号、工单和复检记录。[Eaton FSO-6109A 维修手册，输入轴装配规格表](https://www.eprogear.com/wp-content/uploads/54_eaton-FSO-6109A-transmission-service-manual.pdf#page=127)
 
@@ -175,7 +208,7 @@ python tests/data_integrity.py
 | [技术调研](docs/research/技术调研.md) | 八个上游项目的源码、许可证与论文 |
 | [视觉参考与迭代](docs/references/视觉迭代.md) | ImageGen 结构参考、渲染核对及修改 |
 | [构建记录](docs/verification/build.json) | 版本、平台、文件字节数及 SHA-256 |
-| [Windows 验收](docs/verification/v0.10.0/native-tests.json) | 空目录、原生全屏、离线运行、恢复与服务器连接 |
+| [Windows 验收](docs/verification/v0.12.0/native-tests.json) | 整车装配、工单、离线推演、空目录启动、恢复与服务器连接 |
 | [第三方许可](docs/licenses/third-party.txt) | 随版本提供的依赖声明及许可文本 |
 
 厂房尺寸、状态机和功耗曲线以虚拟示范线为依据。机械干涉使用包围体，产量、能耗和预测误差应按仿真实验结果解释。外部产线标定、设备控制器接线和真实生产安全验证超出本次软件的实测范围。

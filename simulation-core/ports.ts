@@ -2,6 +2,7 @@ import { productive, type Device, type Project, type Point } from './project';
 import { support } from './geometry';
 import { fitInterface } from './layout';
 import { transferDock } from './transferTable';
+import { vehicleConnection, vehicleDock } from './vehicle';
 export function port(d: Device, output: boolean): Point {
   const [x, , z] = support(d, output ? 1 : 0);
   return [x, z];
@@ -19,8 +20,13 @@ export function snapInput(project: Project, d: Device, selection: string[], tole
       ['sink', 'agv'].includes(candidate.kind)
     )
       continue;
-    const ref = support(candidate, 1);
-    const input = d.kind === 'transfer' ? transferDock(d, false, ref) : support(d, 0);
+    if ((candidate.vehicleRole || d.vehicleRole) && !vehicleConnection(candidate, d)) continue;
+    const ref = candidate.vehicleRole ? vehicleDock(candidate, true, d) : support(candidate, 1);
+    const input = d.vehicleRole
+      ? vehicleDock(d, false, candidate)
+      : d.kind === 'transfer'
+        ? transferDock(d, false, ref)
+        : support(d, 0);
     const end = candidate.kind === 'transfer' ? transferDock(candidate, true, input) : ref;
     const dx = end[0] - input[0],
       dz = end[2] - input[2],

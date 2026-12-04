@@ -1,9 +1,11 @@
 import type { Layout } from '../../../simulation-core/layout';
+import { vehicleDemo } from '../../../simulation-core/vehicleProject';
+import type { CarOutlook } from '../../../simulation-core/vehicleForecast';
+import type { compareVehicles } from '../../../simulation-core/vehicleTrial';
 import { snapInput } from '../../../simulation-core/ports';
 import { create } from 'zustand';
 import {
   copy,
-  spacerDemo,
   sortingCells,
   device,
   parseProject,
@@ -85,6 +87,8 @@ export interface State {
   sortingComparison: ReturnType<typeof compareSorting> | null;
   spacerComparison: ReturnType<typeof compareSpacerRush> | null;
   spacerOutlook: SpacerOutlook | null;
+  carOutlook: CarOutlook | null;
+  vehicleComparison: ReturnType<typeof compareVehicles> | null;
   traceId: number | null;
   comparing: boolean;
 }
@@ -115,6 +119,7 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   if (['load', 'reset', 'seek', 'step', 'play', 'reviseOrders', 'fault', 'repair', 'auto', 'action',
     'stopStation', 'inspectNext', 'weights'].includes(type)) {
     forecastEpoch++;
+    if (get().vehicleComparison) set({ vehicleComparison: null });
     if (get().spacerComparison?.live) set({ spacerComparison: null });
     if (get().branches.length) set({ branches: [] });
   }
@@ -144,6 +149,8 @@ export function send(type: string, props: Record<string, unknown> = {}) {
       sortingComparison: null,
       spacerComparison: null,
       spacerOutlook: null,
+      carOutlook: null,
+      vehicleComparison: null,
       traceId: null,
       comparing: false,
       playing: false,
@@ -155,10 +162,10 @@ export function send(type: string, props: Record<string, unknown> = {}) {
   }
   worker.postMessage({ type, revision, forecastEpoch, ...props });
 }
-const initial = spacerDemo();
+const initial = vehicleDemo();
 export const useStudio = create<State>(() => ({
   p: initial,
-  selected: ['CNC-01'],
+  selected: ['GA-050'],
   dirty: false,
   path: '',
   past: [],
@@ -208,6 +215,8 @@ export const useStudio = create<State>(() => ({
   sortingComparison: null,
   spacerComparison: null,
   spacerOutlook: null,
+  carOutlook: null,
+  vehicleComparison: null,
   traceId: null,
   comparing: false,
   loopObservation: [],
@@ -415,11 +424,14 @@ worker.onmessage = (e) => {
       modelName: m.modelName,
       outlook: m.outlook,
       spacerOutlook: m.spacerOutlook,
+      carOutlook: m.carOutlook,
+      ...(get().vehicleComparison?.at !== m.state.t ? { vehicleComparison: null } : {}),
       previous: m.previous,
       ...(get().branches.length && get().forecastTime !== m.state.t ? { branches: [] } : {}),
       ...(m.orderUpdate ? syncOrderPlan(m.orderUpdate.plan, m.orderUpdate.request) : {}),
     });
   if (m.type === 'comparison') set({ comparison: m.results, comparing: false });
+  if (m.type === 'vehicleComparison') set({ vehicleComparison: m.result, comparing: false });
   if (m.type === 'sortingComparison') set({ sortingComparison: m.results, comparing: false });
   if (m.type === 'spacerComparison') set({ spacerComparison: m.results, comparing: false });
   if (m.type === 'orderError' && pendingOrders?.id === m.request) {

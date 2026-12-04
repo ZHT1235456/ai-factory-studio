@@ -1,4 +1,5 @@
 import { specs, type Device, type Point } from './project';
+import { coveredEnd, onCell, turnAt } from './vehicle';
 
 export type XYZ = [number, number, number];
 export const partRadius = 0.1;
@@ -165,6 +166,8 @@ function surface(d: Device, t: number): XYZ {
   }
 }
 export function support(d: Device, t: number, origin?: Point): XYZ {
+  if (d.vehicleRole)
+    return d.vehicleRole === 'turn' ? turnAt(d, clamp01(t)).point : onCell(d, (clamp01(t) - 0.5) * d.width);
   const c = world(d, surface(d, clamp01(t)), origin);
   c[1] += partHalfHeight;
   return c;
@@ -280,6 +283,17 @@ function bendBox(d: Device, i: number, segments: number, inner: number, outer: n
 // Conservative floor envelopes. Overhead and flat markings do not obstruct a cart on the floor.
 export function envelopes(d: Device): Box2[] {
   const s = specs[d.kind];
+  if (d.vehicleRole) {
+    const shape = [box(d, 0, 0, s[3], s[4], s[5])];
+    if (d.vehicleRole === 'body' || d.vehicleRole === 'dispatch') {
+      const portion = (coveredEnd * s[3]) / d.width,
+        side = d.vehicleRole === 'body' ? -1 : 1;
+      shape.push(
+        box(d, (side * (s[3] + portion)) / 2, 0, portion, (3.44 * s[4]) / d.depth, (3.15 * s[5]) / d.height),
+      );
+    }
+    return shape;
+  }
   switch (d.kind) {
     case 'marking':
       return [];

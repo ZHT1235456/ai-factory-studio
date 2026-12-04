@@ -1,5 +1,6 @@
 import { upgradeTransferProject } from './upgradeTransferProject';
 import { isDrawing, type Drawing, type SpacerOperation } from './spacers';
+import { isFeeder, isKit, roleKind, stageNames, type Kit, type VehicleRole } from './vehicle';
 export const specs = {
   source: ['原料供给站', 'IN', '物流', 2.2, 1.7, 1.6, 7, 0.5],
   cnc: ['数控加工中心', 'CNC', '加工', 3.2, 2.25, 2.6, 13, 14],
@@ -58,6 +59,8 @@ export interface Device {
   sorting?: boolean;
   spacerOperation?: SpacerOperation;
   setupSeconds?: number;
+  vehicleRole?: VehicleRole;
+  vehicleKit?: Kit;
 }
 export type Circuit =
   | { kind: 'pallet'; stops: string[] }
@@ -82,7 +85,7 @@ export interface Project {
   links: [string, string][];
   circuits?: Circuit[];
   autoDispatch?: boolean;
-  product?: 'gearbox-spacer';
+  product?: 'gearbox-spacer' | 'ev-assembly';
 }
 export type OrderPlan = Pick<Project, 'order' | 'orders'>;
 export function sortingCells(p: Project) {
@@ -446,8 +449,9 @@ export function parseProject(text: string): Project {
   )
     throw Error('无效的项目、随机种子或订单');
   if (upgradeTransferProject(p)) return parseProject(JSON.stringify(p));
-  if (p.product !== undefined && p.product !== 'gearbox-spacer') throw Error('未知的产品系列');
-  if (p.product && !p.orders?.length) throw Error('隔圈产线需要带图号的工单');
+  if (p.product !== undefined && !['gearbox-spacer', 'ev-assembly'].includes(p.product))
+    throw Error('未知的产品系列');
+  if (p.product && !p.orders?.length) throw Error('该产线需要生产工单');
   const ids = new Set<string>();
   if (p.autoDispatch !== undefined && typeof p.autoDispatch !== 'boolean') throw Error('自动调度设置无效');
   if (p.orders !== undefined) {
@@ -509,9 +513,21 @@ export function parseProject(text: string): Project {
     };
     if (
       d.spacerOperation !== undefined &&
-      (!p.product || !Object.hasOwn(equipment, d.spacerOperation) || equipment[d.spacerOperation] !== d.kind)
+      (p.product !== 'gearbox-spacer' ||
+        !Object.hasOwn(equipment, d.spacerOperation) ||
+        equipment[d.spacerOperation] !== d.kind)
     )
       throw Error(d.id + ' 的隔圈工序与设备不符');
+    if (
+      d.vehicleRole !== undefined &&
+      (p.product !== 'ev-assembly' ||
+        !Object.hasOwn(stageNames, d.vehicleRole) ||
+        roleKind(d.vehicleRole) !== d.kind)
+    )
+      throw Error(d.id + ' 的整车工序与设备不符');
+    if (isFeeder(d) ? !isKit(d.vehicleKit) : d.vehicleKit !== undefined)
+      throw Error(d.id + ' 的配套模块无效');
+    if (d.vehicleRole) d.capacity = 1;
     if (d.spacerOperation === 'wash' && d.section !== '直线') throw Error(d.id + ' 清洗隧道需要直线辊道');
     if (
       d.setupSeconds !== undefined &&

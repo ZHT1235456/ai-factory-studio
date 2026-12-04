@@ -13,6 +13,9 @@ import { compareSorting } from '../../../simulation-core/sortingTrial';
 import { compareSpacerRush } from '../../../simulation-core/spacerTrial';
 import { predictSpacer, spacerInput, supportsSpacerForecast } from '../../../simulation-core/spacerForecast';
 import spacerWeights from '../../../experiments/spacer-jepa-cpu/weights.json';
+import carWeights from '../../../experiments/vehicle-jepa-cpu/weights.json';
+import { supportsVehicleModel, vehicleInput, vehiclePredict } from '../../../simulation-core/vehicleForecast';
+import { compareVehicles } from '../../../simulation-core/vehicleTrial';
 import { cem, type Weights } from '../../../simulation-core/model';
 import baseWeights from '../../../experiments/topology-v3-cpu/weights.json';
 import loopWeights from '../../../experiments/circulation-v4-cpu/weights.json';
@@ -74,6 +77,7 @@ function restartFrames(carryHistory: boolean) {
   cursor = 0;
 }
 function modelName() {
+  if (sim?.vehicleLine) return 'vehicle-jepa-cpu';
   return override?.name ?? (weights.features === 26 ? 'circulation-v4-cpu' : 'topology-v3-cpu');
 }
 function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
@@ -95,8 +99,11 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
   const spacerOutlook = supportsSpacerForecast(sim.p)
     ? predictSpacer(spacerWeights, spacerInput(sim, decision?.action ?? sim.state.action, decision?.rates))
     : null;
+  const carOutlook = supportsVehicleModel(sim)
+    ? vehiclePredict(carWeights, vehicleInput(sim, decision?.action ?? sim.state.action, decision?.rates))
+    : null;
   const outlook =
-    weights && frames.length && sim.nodes.length
+    weights && frames.length && sim.nodes.length && !sim.vehicleLine
       ? dispatchForecast(
           sim,
           weights,
@@ -107,7 +114,13 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
           forecastLimits(sim, 4),
           decision,
         )
-      : null;
+      : carOutlook
+        ? carOutlook.bins.map((n) => {
+            const row = [...current];
+            row[8] = n;
+            return row;
+          })
+        : null;
   if (spacerOutlook && outlook)
     outlook.forEach((row, i) => (row[8] = spacerOutlook.bins[i][0] + spacerOutlook.bins[i][1]));
   const lanes = Object.fromEntries(timelineStations.map((id) => [id, sample.map((f) => f.s.units[id].mode)]));
@@ -129,6 +142,7 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
     modelName: modelName(),
     outlook,
     spacerOutlook,
+    carOutlook,
     previous,
     lanes,
     series: sample.map((f) => [f.s.t, f.s.created - f.s.good - f.s.scrap, f.s.good, f.s.energy]),
@@ -163,6 +177,10 @@ function load(p: Project, keep = false) {
   const cells = sortingCells(p).flatMap(({ station, lanes }) => [station, ...lanes]);
   const other = sim.nodes.filter((d) => ['cnc', 'transfer', 'agv', 'inspection'].includes(d.kind));
   timelineStations = [...new Set([...cells, ...other].map((d) => d.id))].slice(0, 5);
+  if (sim.vehicleLine)
+    timelineStations = sim.nodes
+      .filter((d) => ['cockpit', 'marriage', 'battery', 'wheels', 'audit'].includes(d.vehicleRole ?? ''))
+      .map((d) => d.id);
   weights = override?.weights ?? (usesCirculation(p) ? loopWeights : baseWeights);
   preview = new Factory(sim.p, undefined, sim.layout);
   playing = false;
@@ -199,6 +217,8 @@ function load(p: Project, keep = false) {
             d.finishBore,
             d.frontFace,
             d.spacerOperation,
+            d.vehicleRole,
+            d.vehicleKit,
             d.setupSeconds,
             d.sorting,
             d.kind === 'transfer' ? d.cycle : 0,
@@ -354,6 +374,26 @@ self.onmessage = (e) => {
           true,
         );
         postMessage({ type: 'comparison', revision, results });
+        break;
+      }
+      case 'compareVehicles': {
+        if (!supportsVehicleModel(sim)) throw Error('整车预测需要接通主线、八路供料与返修位');
+        advanceClock();
+        playing = false;
+        fraction = 0;
+        publish();
+        postMessage({ type: 'vehicleComparison', revision, result: compareVehicles(sim, carWeights) });
+        last = performance.now();
+        break;
+      }
+      case 'firstVehicle': {
+        if (!sim.vehicleLine || !orderConfirmed) break;
+        playing = false;
+        fraction = 0;
+        const limit = sim.state.t + 900;
+        while (!sim.settled() && !sim.state.vehicleLine!.fitted.wheels && sim.state.t < limit) step();
+        last = performance.now();
+        publish();
         break;
       }
       case 'weights':

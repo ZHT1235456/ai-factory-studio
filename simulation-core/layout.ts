@@ -9,6 +9,7 @@ import {
   type XYZ,
 } from './geometry';
 import { transferDock } from './transferTable';
+import { dockDirection, isFeeder, isKit, kits, vehicleConnection, vehicleDock } from './vehicle';
 import { length, planRoute } from './route';
 import { feedObstruction } from './sourceFeed';
 import { productive, transportLinks, type Device, type Point, type Project } from './project';
@@ -49,6 +50,20 @@ function docks(d: Device, output: boolean, route?: Point[], near?: XYZ) {
   return [{ point: support(d, output ? 1 : 0), inner: support(d, output ? 0.98 : 0.02) }];
 }
 export function fitInterface(a: Device, b: Device, routes: Record<string, Point[]>): Interface | string {
+  if (a.vehicleRole || b.vehicleRole) {
+    if (!vehicleConnection(a, b)) return '整车工艺顺序或配套模块与接收工位不符';
+    const exit = vehicleDock(a, true, b),
+      entry = vehicleDock(b, false, a);
+    if (
+      Math.hypot(exit[0] - entry[0], exit[2] - entry[2]) > horizontalTolerance ||
+      Math.abs(exit[1] - entry[1]) > heightTolerance
+    )
+      return '滑橇或模块侧向接口错位，请对准接收工位';
+    const left = dockDirection(a, true, b),
+      right = dockDirection(b, false, a);
+    if (left[0] * right[0] + left[1] * right[1] > -0.98) return '滑橇接口朝向不一致';
+    return { exit, entry };
+  }
   const pairs = docks(a, true, routes[a.id]).flatMap((ref) =>
     docks(b, false, routes[b.id], ref.point).flatMap((to) =>
       docks(a, true, routes[a.id], to.point).map((from) => ({ from, to })),
@@ -96,7 +111,20 @@ export function compileLayout(p: Project): Layout {
       blocked.add(d.id);
       issue([d.id], '移载台滚面无法完整承托托盘');
     }
-    if (d.kind === 'source') {
+    if (
+      d.vehicleRole &&
+      (d.width * d.scale < (isFeeder(d) ? 2.5 : 5.2) ||
+        d.depth * d.scale < (isFeeder(d) ? 2.2 : 3.2) ||
+        (d.vehicleRole === 'turn' && (d.width - (d.depth * 5) / 14) * d.scale < 2.25))
+    ) {
+      blocked.add(d.id);
+      issue([d.id], '设备净空不足以承托整车滑橇或模块托架');
+    }
+    if (p.product === 'ev-assembly' && productive(d) && !d.vehicleRole) {
+      blocked.add(d.id);
+      issue([d.id], '请为设备配置整车工序并检查滑橇接口');
+    }
+    if (d.kind === 'source' && !d.vehicleRole) {
       const obstruction = feedObstruction(d);
       if (obstruction) {
         blocked.add(d.id);
@@ -145,6 +173,14 @@ export function compileLayout(p: Project): Layout {
     else layout.edges[edgeKey(ai, bi)] = result;
   }
   for (const d of p.devices.filter(productive)) {
+    if (
+      isKit(d.vehicleRole) &&
+      !links.some(
+        ([from, to]) =>
+          to === d.id && byId.get(from)?.vehicleKit === d.vehicleRole && layout.edges[edgeKey(from, to)],
+      )
+    )
+      issue([d.id], '缺少可用的' + kits[d.vehicleRole][0] + '侧向供料接口');
     if (d.kind !== 'source' && !links.some((l) => l[1] === d.id)) issue([d.id], '尚未连接上游供料');
     if (d.kind !== 'sink' && !links.some((l) => l[0] === d.id)) issue([d.id], '尚未连接下游出料');
     if (d.palletCount && !p.circuits?.some((c) => c.kind === 'pallet' && c.stops.at(-1) === d.id))

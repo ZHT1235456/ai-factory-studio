@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { box, batch, paint, ink, releaseGeometry } from '../procedural/primitives';
+import { bar, box, batch, paint, ink, silver, steel, releaseGeometry } from '../procedural/primitives';
 import { envelopes } from '../../../simulation-core/geometry';
 import type { Project, Point } from '../../../simulation-core/project';
 export function floor(p?: Project, routes: Record<string, Point[]> = {}) {
@@ -25,8 +25,10 @@ export function floor(p?: Project, routes: Record<string, Point[]> = {}) {
   }
   const cx = Number.isFinite(west) ? (west + east) / 2 : 0,
     cz = Number.isFinite(north) ? (north + south) / 2 : 0;
-  const width = Math.max(18.8, east - west + 2.4),
-    depth = Math.max(12.2, south - north + 2.4);
+  const hall = p?.product === 'ev-assembly';
+  const margin = hall ? 7.2 : 2.4;
+  const width = Math.max(18.8, east - west + margin),
+    depth = Math.max(12.2, south - north + margin);
 
   const g = new T.Group();
   const c = document.createElement('canvas');
@@ -64,6 +66,37 @@ export function floor(p?: Project, routes: Record<string, Point[]> = {}) {
   for (const sign of [-1, 1]) {
     box(g, line, cx, 0.004, cz + sign * (depth / 2 - 0.36), width - 0.68, 0.009, 0.045);
     box(g, line, cx + sign * (width / 2 - 0.36), 0.004, cz, 0.045, 0.009, depth - 0.68);
+  }
+  if (hall) {
+    const walkway = paint('#586e72', 0.1, 0.87);
+    for (const sign of [-1, 1]) {
+      const z = cz + sign * (depth / 2 - 1.75);
+      box(g, walkway, cx, 0.007, z, width - 4.4, 0.012, 1.65);
+      for (const edge of [-0.87, 0.87]) box(g, line, cx, 0.017, z + edge, width - 4.4, 0.012, 0.065);
+      for (const end of [-1, 1]) {
+        const x = cx + end * (width / 2 - 2.8);
+        for (let i = 0; i < 6; i++) box(g, white, x + i * 0.35 * -end, 0.024, z, 0.18, 0.015, 1.54);
+      }
+    }
+    // The rear service spine runs outside the working envelope and carries the lighting bus.
+    const z = cz - depth / 2 + 0.74,
+      span = width - 2.5,
+      sections = Math.max(2, Math.ceil(span / 13));
+    for (let i = 0; i <= sections; i++) {
+      const x = cx - span / 2 + (span * i) / sections;
+      box(g, silver, x, 2.42, z, 0.3, 4.84, 0.33);
+      box(g, line, x, 0.52, z, 0.37, 0.73, 0.41);
+      box(g, ink, x, 0.11, z, 0.68, 0.22, 0.62);
+      if (i === sections) continue;
+      const bay = span / sections;
+      for (let j = 0; j < 4; j++) {
+        const a = x + (bay * j) / 4,
+          b = a + bay / 4;
+        bar(g, silver, [a, j % 2 ? 4.8 : 4.16, z], [b, j % 2 ? 4.16 : 4.8, z], 0.084);
+      }
+      box(g, white, x + bay / 2, 4.05, z, bay * 0.55, 0.055, 0.28);
+    }
+    for (const y of [4.16, 4.8]) box(g, steel, cx, y, z, span, 0.14, 0.18);
   }
   for (const d of p?.devices.filter((d) => d.kind === 'agv') ?? []) {
     const path = routes[d.id] ?? [];

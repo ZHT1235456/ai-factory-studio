@@ -12,6 +12,16 @@ import {
 } from 'lucide-react';
 import { statusName } from '../../../simulation-core/engine';
 import { productive, type Device } from '../../../simulation-core/project';
+import {
+  isFeeder,
+  kitNames,
+  kits,
+  roleKind,
+  stageNames,
+  vin,
+  type Kit,
+  type VehicleRole,
+} from '../../../simulation-core/vehicle';
 import { useStudio, get, set, updateDevice, send, notify, duplicate, removeSelected } from './store';
 import { Num, Button } from './widgets';
 import { Preview } from './Preview';
@@ -150,35 +160,94 @@ export function Inspector() {
         <Group name="工艺参数">
           {productive(d) ? (
             <>
-              {p.product && ['source', 'cnc', 'inspection', 'conveyor'].includes(d.kind) && (
-                <label className="stack-label">
-                  隔圈工序
-                  <select
-                    aria-label="隔圈工序"
-                    value={d.spacerOperation ?? ''}
-                    onChange={(e) => {
-                      const op = e.target.value as Device['spacerOperation'];
-                      put({
-                        spacerOperation: op || undefined,
-                        setupSeconds: op === 'grind' ? (d.setupSeconds ?? 36) : undefined,
-                        frontFace: undefined,
-                        finishBore: undefined,
-                      });
-                    }}
-                  >
-                    <option value="">通用设备</option>
-                    {d.kind === 'source' && <option value="feed">环坯供料</option>}
-                    {d.kind === 'cnc' && (
-                      <>
-                        <option value="datum">基准面预磨</option>
-                        <option value="grind">端面精磨</option>
-                      </>
+              {p.product === 'ev-assembly' &&
+                ['source', 'sink', 'assembly', 'inspection', 'conveyor'].includes(d.kind) && (
+                  <>
+                    <label className="stack-label">
+                      整车工序
+                      <select
+                        aria-label="整车工序"
+                        value={d.vehicleRole ?? ''}
+                        onChange={(e) => {
+                          const role = e.target.value as VehicleRole;
+                          put({
+                            vehicleRole: role || undefined,
+                            vehicleKit:
+                              role === 'kitSource' || role === 'kitLane'
+                                ? (d.vehicleKit ?? 'battery')
+                                : undefined,
+                            capacity: 1,
+                            palletCount: undefined,
+                            ...(role && !d.vehicleRole
+                              ? { width: 7.2, depth: 5.9, height: 3.8, name: stageNames[role] }
+                              : {}),
+                          });
+                        }}
+                      >
+                        <option value="">选择总装工序</option>
+                        {(Object.keys(stageNames) as VehicleRole[])
+                          .filter((r) => roleKind(r) === d.kind)
+                          .map((r) => (
+                            <option key={r} value={r}>
+                              {stageNames[r]}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {isFeeder(d) && (
+                      <label className="stack-label">
+                        供料模块
+                        <select
+                          aria-label="供料模块"
+                          value={d.vehicleKit}
+                          onChange={(e) => put({ vehicleKit: e.target.value as Kit })}
+                        >
+                          {kitNames.map((k) => (
+                            <option key={k} value={k}>
+                              {kits[k][0]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     )}
-                    {d.kind === 'conveyor' && <option value="wash">清洗与吹干</option>}
-                    {d.kind === 'inspection' && <option value="gauge">接触测厚</option>}
-                  </select>
-                </label>
-              )}
+                    {u?.active?.car && (
+                      <button onClick={() => set({ traceId: u.active!.id, dialog: 'vehicleFloor' })}>
+                        随车记录 · {vin(u.active.id)} ↗
+                      </button>
+                    )}
+                    {u?.reason && <p>{u.reason}</p>}
+                  </>
+                )}
+              {p.product === 'gearbox-spacer' &&
+                ['source', 'cnc', 'inspection', 'conveyor'].includes(d.kind) && (
+                  <label className="stack-label">
+                    隔圈工序
+                    <select
+                      aria-label="隔圈工序"
+                      value={d.spacerOperation ?? ''}
+                      onChange={(e) => {
+                        const op = e.target.value as Device['spacerOperation'];
+                        put({
+                          spacerOperation: op || undefined,
+                          setupSeconds: op === 'grind' ? (d.setupSeconds ?? 36) : undefined,
+                          frontFace: undefined,
+                          finishBore: undefined,
+                        });
+                      }}
+                    >
+                      <option value="">通用设备</option>
+                      {d.kind === 'source' && <option value="feed">环坯供料</option>}
+                      {d.kind === 'cnc' && (
+                        <>
+                          <option value="datum">基准面预磨</option>
+                          <option value="grind">端面精磨</option>
+                        </>
+                      )}
+                      {d.kind === 'conveyor' && <option value="wash">清洗与吹干</option>}
+                      {d.kind === 'inspection' && <option value="gauge">接触测厚</option>}
+                    </select>
+                  </label>
+                )}
               {d.kind === 'cnc' && !p.product && (
                 <label className="stack-label">
                   加工工序
@@ -226,7 +295,7 @@ export function Inspector() {
                   {u.stopped ? '恢复设备' : '人工停机'}
                 </Button>
               )}
-              {d.kind === 'inspection' && (
+              {d.kind === 'inspection' && (!d.vehicleRole || d.vehicleRole === 'audit') && (
                 <div className="dialog-actions">
                   <Button
                     label={d.spacerOperation === 'gauge' ? '模拟偏薄读数' : '下件指定报废'}
@@ -238,6 +307,7 @@ export function Inspector() {
                     label={d.spacerOperation === 'gauge' ? '模拟偏厚读数' : '下件指定返修'}
                     disabled={
                       d.spacerOperation !== 'gauge' &&
+                      d.vehicleRole !== 'audit' &&
                       !p.circuits?.some((c) => c.kind === 'rework' && c.stops[0] === d.id)
                     }
                     onClick={() => send('inspectNext', { id: d.id, outcome: 'rework' })}

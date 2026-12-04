@@ -59,7 +59,9 @@ export function Orders() {
           priority: rush ? 9 : 1,
           release: t,
           due: Math.min(100000000, t + (rush ? 900 : 1800)),
-          ...(s.p.product ? { drawing: rush ? ('GS-370' as const) : ('GS-350' as const) } : {}),
+          ...(s.p.product === 'gearbox-spacer'
+            ? { drawing: rush ? ('GS-370' as const) : ('GS-350' as const) }
+            : {}),
         },
       },
     ]);
@@ -126,7 +128,12 @@ export function Orders() {
               <div className="order-fields">
                 {(
                   [
-                    ['quantity', '目标数量（件）', Math.max(1, committed), 1000000],
+                    [
+                      'quantity',
+                      s.p.product === 'ev-assembly' ? '目标数量（辆）' : '目标数量（件）',
+                      Math.max(1, committed),
+                      1000000,
+                    ],
                     ['priority', '优先级（0–10）', 0, 10],
                     ['release', '可投料时间（秒）', 0, 100000000],
                     ['due', '交期（秒）', 0, 100000000],
@@ -271,7 +278,7 @@ export function Orders() {
       )}
       <footer className="order-footer">
         <span>
-          {orders.length} 张工单 · 合计 <b>{total}</b> 件
+          {orders.length} 张工单 · 合计 <b>{total}</b> {s.p.product === 'ev-assembly' ? '辆' : '件'}
         </span>
         <Button label="取消" onClick={() => set({ dialog: '' })} disabled={s.orderPending}>
           取消

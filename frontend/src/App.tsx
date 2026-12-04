@@ -53,6 +53,7 @@ import { Timeline } from './visualization/Timeline';
 import { ModelPanel } from './worldmodel/Panel';
 import { ForecastMetrics } from './worldmodel/ForecastMetrics';
 import { SpacerStrip } from './editor/Spacers';
+import { VehicleStrip, VehicleModelPanel } from './editor/Vehicles';
 import { Dialogs } from './editor/Dialogs';
 import { useLab, initModel } from './worldmodel/client';
 import { useStudio, get, set, send, undo, duplicate, removeSelected, notify, openOrders } from './editor/store';
@@ -187,7 +188,15 @@ export default function App() {
     t = s.sim?.t ?? 0,
     active = s.sim ? Object.values(s.sim.units).filter((u) => u.mode === 'busy').length : 0;
   const side = (which: 'tree' | 'inspector') =>
-    which === 'tree' ? <Tree /> : s.mode === '仿真' ? <Inspector /> : <ModelPanel />;
+    which === 'tree' ? (
+      <Tree />
+    ) : s.mode === '仿真' ? (
+      <Inspector />
+    ) : s.p.product === 'ev-assembly' ? (
+      <VehicleModelPanel />
+    ) : (
+      <ModelPanel />
+    );
   const sideEl = (left: boolean) => {
     const width = left ? layout.left : layout.right;
     if (!width || s.fullView) return null;
@@ -232,12 +241,16 @@ export default function App() {
                 </small>
               </div>
               <div className="live-total">
-                <small>未来 48 秒预计出库</small>
+                <small>{s.p.product === 'ev-assembly' ? '未来 48 秒预计交付' : '未来 48 秒预计出库'}</small>
                 <strong>
-                  {s.outlook ? s.outlook.reduce((a, b) => a + b[8], 0).toFixed(1) : '—'} <em>件</em>
+                  {s.outlook ? s.outlook.reduce((a, b) => a + b[8], 0).toFixed(1) : '—'}{' '}
+                  <em>{s.p.product === 'ev-assembly' ? '辆' : '件'}</em>
                 </strong>
               </div>
-              <div className="live-windows" aria-label="每 12 秒预测出库件数">
+              <div
+                className="live-windows"
+                aria-label={s.p.product === 'ev-assembly' ? '每 12 秒预计交付辆数' : '每 12 秒预测出库件数'}
+              >
                 {[0, 1, 2, 3].map((i) => (
                   <div key={i}>
                     <span>{s.outlook?.[i][8].toFixed(1) ?? '—'}</span>
@@ -265,8 +278,11 @@ export default function App() {
               </button>
             </section>
             <SpacerStrip />
+            <VehicleStrip />
             <DispatchStrip />
-            <ForecastMetrics rows={s.outlook} devices={s.p.devices} spacers={s.spacerOutlook} />
+            {s.p.product !== 'ev-assembly' && (
+              <ForecastMetrics rows={s.outlook} devices={s.p.devices} spacers={s.spacerOutlook} />
+            )}
           </>
         )}
         {side(kind)}
@@ -328,11 +344,15 @@ export default function App() {
           <Button icon={Redo2} label="重做 Ctrl+Y" disabled={!s.next.length} onClick={() => undo(true)} />
         </div>
         <div className="playback">
-          <Button icon={ClipboardList} label="生产工单" onClick={() => openOrders()}>工单</Button>
+          <Button icon={ClipboardList} label="生产工单" onClick={() => openOrders()}>
+            工单
+          </Button>
           <Button
             className={s.playing ? 'run running' : 'run'}
             icon={s.playing ? Pause : Play}
-            label={s.playing ? '暂停仿真' : !s.orderConfirmed ? '开工填单' : s.settled ? '追加工单' : '运行仿真'}
+            label={
+              s.playing ? '暂停仿真' : !s.orderConfirmed ? '开工填单' : s.settled ? '追加工单' : '运行仿真'
+            }
             disabled={!s.sim}
             onClick={() => send('play')}
           >
@@ -411,7 +431,13 @@ export default function App() {
             <div className="viewport-label">
               <div className="view-mode">
                 <i className={'dot ' + (s.playing ? 'busy' : 'ready')} />
-                {!s.orderConfirmed ? '待下达工单' : s.settled ? '本批已收工' : s.playing ? '仿真运行中' : '仿真已暂停'}
+                {!s.orderConfirmed
+                  ? '待下达工单'
+                  : s.settled
+                    ? '本批已收工'
+                    : s.playing
+                      ? '仿真运行中'
+                      : '仿真已暂停'}
               </div>
               <h1>{s.p.name}</h1>
             </div>
@@ -481,8 +507,8 @@ export default function App() {
             <>
               <div className="kpis">
                 {[
-                  [PackageCheck, '成品产量', m?.good ?? 0, '件'],
-                  [Boxes, '在制品', m?.wip ?? 0, '件'],
+                  [PackageCheck, '成品产量', m?.good ?? 0, s.p.product === 'ev-assembly' ? '辆' : '件'],
+                  [Boxes, '在制品', m?.wip ?? 0, s.p.product === 'ev-assembly' ? '辆' : '件'],
                   [Gauge, '设备 OEE', ((m?.oee ?? 0) * 100).toFixed(1), '%'],
                   [Zap, '累计能耗', (m?.energy ?? 0).toFixed(2), 'kWh'],
                 ].map(([Icon, label, value, unit]) => {

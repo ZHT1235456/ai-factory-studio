@@ -53,6 +53,8 @@ import {
 } from './materialFlow';
 import type { DispatchState } from './dispatch';
 import { stationRate, type StationRates } from './stationRates';
+import { emptyLedger, type Car, type Kit, type VehicleLedger } from './vehicle';
+import { VehicleLine } from './vehicleLine';
 export type Action = [number, number, number]; // release interval, spindle speed, transport speed in [0, 1]
 export type Mode = 'idle' | 'busy' | 'blocked' | 'fault' | 'charging';
 export const statusName: Record<Mode, string> = {
@@ -63,6 +65,8 @@ export const statusName: Record<Mode, string> = {
   charging: '充电',
 };
 export interface Part {
+  car?: Car;
+  kit?: Kit;
   spacer?: Spacer;
   id: number;
   born: number;
@@ -80,6 +84,10 @@ export interface Part {
   reworkByInspection?: Record<string, number>;
 }
 export interface Unit {
+  sideKit?: Part;
+  done?: boolean;
+  move?: { to: string; progress: number; duration: number; side: boolean };
+  returnCar?: number;
   toolDrawing?: Drawing;
   setup?: { drawing: Drawing; left: number; total: number };
   setupTicks?: number;
@@ -120,6 +128,7 @@ export interface Event {
   message: string;
 }
 export interface Snapshot {
+  vehicleLine?: VehicleLedger;
   readings?: Reading[];
   t: number;
   rng: number;
@@ -196,6 +205,7 @@ export const fields = [
 export const loopFields = [...fields, 'freePallets', 'returnPallets', 'reworkWip', 'outstanding'] as const;
 export const reward = (o: number[]) => o[8] - 2.4 * o[9] - 0.028 * o[0] - 0.25 * o[10];
 export class Factory {
+  readonly vehicleLine?: VehicleLine;
   readonly p: Project;
   readonly nodes: Device[];
   readonly outputs = new Map<string, Device[]>();
@@ -219,6 +229,7 @@ export class Factory {
     if (upgradeTransferProject(this.p)) layout = undefined;
     this.nodes = this.p.devices.filter(productive);
     this.layout = layout ?? compileLayout(this.p);
+    if (this.p.product === 'ev-assembly') this.vehicleLine = new VehicleLine(this.p, this.layout);
     this.productionRoutes = new ProductionRoutes(this.p, this.layout);
     this.carriers = this.nodes.filter((d) => d.kind === 'agv');
     this.belts = this.nodes.filter((d) => d.kind === 'conveyor');
@@ -284,6 +295,7 @@ export class Factory {
       lastScrap: 0,
       lastEnergy: 0,
       action: [...defaultAction],
+      ...(this.vehicleLine ? { vehicleLine: emptyLedger() } : {}),
       ...(this.p.autoDispatch ? { dispatch: { enabled: true } } : {}),
     };
     for (const d of this.nodes.filter((d) => d.palletCount).sort((a, b) => a.id.localeCompare(b.id))) {
@@ -508,7 +520,9 @@ export class Factory {
   inspectNext(id: string, outcome: 'scrap' | 'rework') {
     if (outcome !== 'scrap' && outcome !== 'rework') throw Error('未知的质检处置');
     if (this.byId.get(id)?.kind !== 'inspection') throw Error('请选择质检站');
-    if (outcome === 'rework' && !this.reworkRoutes.has(id)) throw Error('请先配置返修回路');
+    if (outcome === 'rework' && !this.reworkRoutes.has(id) && this.byId.get(id)?.vehicleRole !== 'audit')
+      throw Error('请先配置返修回路');
+    if (this.vehicleLine && this.byId.get(id)?.vehicleRole !== 'audit') throw Error('请选择整车终检工位');
     this.state.units[id].nextInspection = outcome;
     this.log(id, 'system', outcome === 'scrap' ? '下一次质检指定报废' : '下一次质检指定可返修缺陷');
   }
@@ -1136,6 +1150,15 @@ export class Factory {
   }
   tick(action: Action = this.state.action, rates?: StationRates) {
     const s = this.state;
+    if (this.vehicleLine)
+      return this.vehicleLine.tick(
+        s,
+        action,
+        rates,
+        (d, u) => this.release(d, u),
+        (d, u, outcome) => this.book(d, u, outcome),
+        (id, type, msg) => this.log(id, type, msg),
+      );
     const positions = new Map<Part, number>();
     for (const d of this.belts) {
       const u = s.units[d.id];
@@ -1278,7 +1301,9 @@ export class Factory {
     const s = this.state,
       us = Object.values(s.units),
       wip = s.created - s.good - s.scrap;
-    const cnc = this.nodes.filter((d) => d.kind === 'cnc');
+    const cnc = this.nodes.filter((d) =>
+      this.vehicleLine ? d.kind === 'assembly' && d.vehicleRole !== 'repair' : d.kind === 'cnc',
+    );
     const totalTime = s.t * Math.max(1, cnc.length),
       available = Math.max(0, totalTime - cnc.reduce((v, d) => v + s.units[d.id].down, 0));
     const ideal = cnc.reduce((v, d) => v + s.units[d.id].completed * d.cycle, 0),
@@ -1323,7 +1348,8 @@ export class Factory {
         throw Error('设备状态或缓冲区越界 ' + d.id);
       parts.push(...items);
     }
-    const products = parts.filter((item) => item.id > 0);
+    if (this.vehicleLine) this.vehicleLine.check(s);
+    const products = parts.filter((item) => item.id > 0 && !item.kit);
     const trays = new Set<number>();
     const addTray = (id: number, home?: string) => {
       if (!this.trayHome.has(id) || (home && this.trayHome.get(id) !== home) || trays.has(id))

@@ -1,4 +1,5 @@
 import { SpacerRecords } from './Spacers';
+import { VehicleFloor } from './Vehicles';
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -25,6 +26,7 @@ import { Circulation } from './Circulation';
 import {
   crossLineDemo,
   sortingDemo,
+  spacerDemo,
   closedLoopDemo,
   parseProject,
   usesCirculation,
@@ -84,6 +86,7 @@ export function Dialogs() {
     circulation: '生产闭环',
     stationRates: '生产闭环',
     spacerDrawing: '隔圈图纸与测厚',
+    vehicleFloor: '整车总装与配套',
     orders: '生产工单',
     guide: '新手向导',
     unsaved: '保存项目修改？',
@@ -106,7 +109,9 @@ export function Dialogs() {
         className={
           'dialog' +
           (dialog === 'orders' ? ' orders-dialog' : '') +
-          (['spacerDrawing', 'circulation'].includes(dialog) && p.product ? ' spacer-dialog' : '')
+          (['spacerDrawing', 'vehicleFloor', 'circulation'].includes(dialog) && p.product
+            ? ' spacer-dialog'
+            : '')
         }
         role="dialog"
         aria-modal="true"
@@ -136,6 +141,7 @@ export function Dialogs() {
           )}
           {dialog === 'orders' && <Orders />}
           {dialog === 'spacerDrawing' && <SpacerRecords />}
+          {dialog === 'vehicleFloor' && <VehicleFloor />}
           {dialog === 'guide' && (
             <div className="guide-intro">
               <h3>搭一条能出件的输送线</h3>
@@ -164,8 +170,11 @@ export function Dialogs() {
                 <Button icon={Plus} label="新建空项目" onClick={() => newProject(true)}>
                   新建空项目
                 </Button>
-                <Button icon={Layers} label="载入示范产线" onClick={() => newProject()}>
-                  载入示范产线
+                <Button icon={Layers} label="整车总装工厂" onClick={() => newProject()}>
+                  整车总装工厂
+                </Button>
+                <Button label="变速器隔圈示例" onClick={() => newProject(false, false, spacerDemo())}>
+                  变速器隔圈示例
                 </Button>
                 <Button label="单线辊道加工示例" onClick={() => newProject(false, false, closedLoopDemo())}>
                   单线辊道加工示例

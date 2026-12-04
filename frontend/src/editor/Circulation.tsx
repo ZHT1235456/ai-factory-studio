@@ -6,6 +6,7 @@ import { orderCounts, statusName, WINDOW } from '../../../simulation-core/engine
 import { driveLabel, stationRate } from '../../../simulation-core/stationRates';
 import { transferStroke } from '../../../simulation-core/transferTable';
 import { SpacerCompare } from './Spacers';
+import { VehicleModelPanel } from './Vehicles';
 
 export function DispatchStrip() {
   const s = useStudio(),
@@ -51,7 +52,7 @@ export function DispatchStrip() {
       </div>
       <small>
         已交付 {s.sim?.good ?? 0} · 在制 {s.metrics?.wip ?? 0} · 待投料{' '}
-        {s.p.order - (s.sim?.good ?? 0) - (s.metrics?.wip ?? 0)} 件
+        {s.p.order - (s.sim?.good ?? 0) - (s.metrics?.wip ?? 0)} {s.p.product === 'ev-assembly' ? '辆' : '件'}
       </small>
       {s.orderConfirmed && d?.enabled && (
         <button
@@ -71,7 +72,8 @@ export function DispatchStrip() {
       )}
       {last && (
         <small>
-          {last.t}–{last.t + 12} 秒 · 预计 {last.estimate.toFixed(1)} / 实出 {last.actual} 件
+          {last.t}–{last.t + 12} 秒 · 预计 {last.estimate.toFixed(1)} / 实出 {last.actual}{' '}
+          {s.p.product === 'ev-assembly' ? '辆' : '件'}
         </small>
       )}
       {tableId && (
@@ -409,7 +411,8 @@ export function Circulation({ showRates = false }: { showRates?: boolean }) {
       )}
       {tab === '设备调速' && <StationPanel />}
       {tab === '回路' && <CircuitEditor />}
-      {tab === '对照' && (
+      {tab === '对照' && s.p.product === 'ev-assembly' && <VehicleModelPanel />}
+      {tab === '对照' && s.p.product !== 'ev-assembly' && (
         <>
           {s.p.product === 'gearbox-spacer' && <SpacerCompare />}
           <p>从同一快照分别执行固定节拍、整线调度和逐台调速，最多推进 1800 个仿真秒。</p>

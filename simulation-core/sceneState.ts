@@ -5,6 +5,8 @@ import { transferStroke } from './transferTable';
 import { atDistance } from './route';
 import { carrierPosition } from './carrier';
 import type { Drawing } from './spacers';
+import type { Kit } from './vehicle';
+import { vehicleScene } from './vehicleScene';
 import { beltPoint, followBelt, materialPoint, unitProgress as progress } from './materialFlow';
 import { feedCycle, feedDimensions, feedLocal, feedMode, feedWorld, type FeedPose } from './sourceFeed';
 import {
@@ -33,6 +35,10 @@ export interface DevicePose {
   phase: string;
 }
 export interface VisiblePart {
+  vehicleShape?: Kit | 'body';
+  kitCarrier?: { point: XYZ; yaw: number };
+  carId?: number;
+  yaw?: number;
   drawing?: Drawing;
   thickness?: number;
   id: number;
@@ -79,6 +85,7 @@ export function sceneState(
   alpha = 1,
 ): SceneState {
   alpha = clamp01(alpha);
+  if (project.product === 'ev-assembly') return vehicleScene(project, after, before, alpha);
   const current = partsOf(project, layout, after);
   const previous = before === after ? current : partsOf(project, layout, before);
   const parts = new Map<number, VisiblePart>();

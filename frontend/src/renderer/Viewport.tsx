@@ -419,7 +419,7 @@ function Scene() {
     const aspect = size.width / Math.max(1, size.height),
       { cx, cz, width, depth } = platform.userData.bounds,
       reach = Math.max(width / 18.8, depth / 12.2),
-      span = reach * Math.max(14.3, 24.7 / aspect);
+      span = reach * Math.max(14.3, 24.7 / aspect) * (p.product === 'ev-assembly' ? 0.89 : 1);
     const cam =
       cameraMode === '透视' || cameraMode === '第一人称'
         ? new T.PerspectiveCamera(39, aspect, 0.08, 350 * reach)
@@ -474,6 +474,10 @@ function Scene() {
     const cam = orbit.current.object;
     let viewWidth = 0;
     const direction = new T.Vector3(4.5, 3.6, 5.4);
+    if (d.vehicleRole) {
+      viewWidth = Math.max(9, d.width * d.scale + 4, d.depth * d.scale + 3);
+      direction.set(4.3, 4.2, d.z < 0 ? 6.8 : -6.8).setLength(viewWidth);
+    }
     if (d.kind === 'transfer') {
       viewWidth = Math.hypot(d.width, d.depth) * d.scale + 3;
       direction.set(4.7, 6.4, 2.4);
@@ -753,6 +757,11 @@ function Scene() {
       <primitive
         object={work.group}
         onClick={(e: ThreeEvent<MouseEvent>) => {
+          if (p.product === 'ev-assembly' && e.delta <= 4 && e.object.userData.carId) {
+            e.stopPropagation();
+            set({ traceId: e.object.userData.carId, dialog: 'vehicleFloor' });
+            return;
+          }
           if (p.product !== 'gearbox-spacer' || e.delta > 4 || !e.object.userData.part) return;
           e.stopPropagation();
           set({ traceId: e.object.userData.part, dialog: 'spacerDrawing' });

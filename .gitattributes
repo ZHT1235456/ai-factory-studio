@@ -9,3 +9,4 @@
 *.ts text eol=lf
 *.tsx text eol=lf
 experiments/spacer-jepa-cpu/weights.json text eol=lf
+experiments/vehicle-jepa-cpu/weights.json text eol=lf

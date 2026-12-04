@@ -4,6 +4,8 @@ import { layoutContext } from './layoutContext';
 import { edgeKey } from './layout';
 import { closedLoopDemo, scheduledOrders, transportLinks, type Device } from './project';
 import { driveLabel, type StationRates } from './stationRates';
+import { supportsVehicleModel, vehiclePolicy } from './vehicleForecast';
+import vehicleWeights from '../experiments/vehicle-jepa-cpu/weights.json';
 
 export interface Decision {
   t: number;
@@ -298,7 +300,11 @@ export function controlledTick(f: Factory, w: Weights, context: number[], clock:
     dispatch = s.dispatch;
   if (s.t % WINDOW === 0) {
     const x = observation(f, w);
-    if (dispatch?.enabled && s.good < f.p.order) {
+    if (dispatch?.enabled && s.good < f.p.order && supportsVehicleModel(f)) {
+      const policy = vehiclePolicy(f, vehicleWeights, dispatch.scope !== 'line');
+      dispatch.current = { ...policy, t: s.t, startGood: s.good, limited: false };
+      s.action = policy.action;
+    } else if (dispatch?.enabled && s.good < f.p.order && !f.vehicleLine) {
       const limits = forecastLimits(f, 4);
       const { actions } = cem(w, clock.previous, x, f.p.seed + s.t, 4, 24, 3, context, limits);
       const action = actions[0];
