@@ -12,7 +12,60 @@ AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工程是一�
 
 在右侧点「总装工位与随车记录 → 推进到首辆装上车轮」，仿真会在首车完成四轮紧固时暂停。点「查看线上首车 → 定位这辆车」可近看车身、车门和车轮。「随车记录」保留八套模块的序列号，同一辆车返修、复检后仍能查到原装模块。
 
+<details>
+<summary>查看四轮紧固后的完整工作台</summary>
+
 ![EV-00001 完成四轮紧固，下一辆车在相邻工位等候，车轮由侧向工装送入](docs/verification/v0.12.0/vehicle-built.png)
+
+</details>
+
+### 跟随首车 EV-00001 看总装
+
+这组截图跟随工单 EV-24 的第一辆车。工单目标为 24 辆，交期为 2400 个仿真秒，全程开启自动调度。图中的时间从开工算起，以分、秒表示。点击图片可看原图。
+
+**车身上线与风挡粘接。** 00:14，涂装车身坐在滑橇上，门洞和轮拱都是空的。01:49，线束和仪表台已经装好，后风挡正对准车身开口。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/body-in.jpg"><img src="docs/verification/v0.12.0/assembly/body-in.jpg" width="400" alt="00:14，滑橇从上线门架送出蓝色涂装车身，门洞和轮拱均敞开"></a>
+  <a href="docs/verification/v0.12.0/assembly/windscreens.jpg"><img src="docs/verification/v0.12.0/assembly/windscreens.jpg" width="400" alt="01:49，后风挡在粘接工位上方对准窗框，门洞内可见仪表台和线束"></a>
+</p>
+
+**底盘与动力电池。** 02:12，侧向托架把电驱与前后桥总成送到 GA-050，与车身合装。02:53，车身来到相邻的 GA-060，画面左侧的银色扁平件就是待举升的动力电池包。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/drive-marriage.jpg"><img src="docs/verification/v0.12.0/assembly/drive-marriage.jpg" width="400" alt="02:12，车身停在底盘合装位，侧线上的前后桥、电驱和四个轮毂与车身并排"></a>
+  <a href="docs/verification/v0.12.0/assembly/battery-lift.jpg"><img src="docs/verification/v0.12.0/assembly/battery-lift.jpg" width="400" alt="02:53，动力电池包从车身左侧的供料托架移向车底"></a>
+</p>
+
+**滑橇回转与车门合装。** 03:56，装好座椅的车身随滑橇沿半圆轨道转入第二排主线。04:24，四扇车门成套送到 GA-080，透过门洞还能看到已经装好的座椅。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/skid-turn.jpg"><img src="docs/verification/v0.12.0/assembly/skid-turn.jpg" width="400" alt="03:56，尚未装门和车轮的首车沿半圆滑橇轨道回转"></a>
+  <a href="docs/verification/v0.12.0/assembly/door-fit.jpg"><img src="docs/verification/v0.12.0/assembly/door-fit.jpg" width="400" alt="04:24，蓝色车门送到 GA-080 侧面，车身内可以看到座椅"></a>
+</p>
+
+**四轮紧固与定位。** 04:56，举升台托起滑橇，车轮由侧线送入。05:56，首车已装齐四轮并完成电气检测，正在滚筒位进行四轮定位与制动检测。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/wheel-fit.jpg"><img src="docs/verification/v0.12.0/assembly/wheel-fit.jpg" width="400" alt="04:56，首车已装好车门，举升台抬起车身，轮组由前方托架送入"></a>
+  <a href="docs/verification/v0.12.0/assembly/alignment.jpg"><img src="docs/verification/v0.12.0/assembly/alignment.jpg" width="400" alt="05:56，装好四轮的首车驶上定位与制动检测台，车轮对准滚筒"></a>
+</p>
+
+**淋雨密封与终检。** 06:40，车身位于淋雨密封检测间内。07:00，首车停在 GA-130 接受终检，八套模块都已装车，此时工单交付数仍为零。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/water-test.jpg"><img src="docs/verification/v0.12.0/assembly/water-test.jpg" width="400" alt="06:40，从检测间开口可以看到首车车尾，两侧挡板包围车身"></a>
+  <a href="docs/verification/v0.12.0/assembly/final-inspection.jpg"><img src="docs/verification/v0.12.0/assembly/final-inspection.jpg" width="400" alt="07:00，首车已离开淋雨检测间，停在 GA-130 终检灯架下"></a>
+</p>
+
+**从工单到交付记录。** 开工时，EV-24 有 24 辆待投料。07:25，EV-00001 放行，工单首次记为已交付 1 辆。打开这辆车的随车记录，可以逐项核对从低压线束 M-00001 到车轮 M-00008 的八个序列号。
+
+<p>
+  <a href="docs/verification/v0.12.0/assembly/work-order.png"><img src="docs/verification/v0.12.0/assembly/work-order.png" width="400" alt="开工前的 EV-24 工单，目标 24 辆、在制 0 辆、待投料 24 辆"></a>
+  <a href="docs/verification/v0.12.0/assembly/delivery-record.png"><img src="docs/verification/v0.12.0/assembly/delivery-record.png" width="400" alt="EV-00001 在第 445 秒放行，随车记录列出八套模块的实际序列号"></a>
+</p>
+
+### 电池断供与首车返修
 
 要观察缺料，从空厂开工前在「配套供料」暂停动力电池包备料。下表用同一张 24 辆工单、种子 609 和固定节拍逐秒运行。每次交付时，八类模块各耗用一套，其中一套车轮为四只。
 
@@ -25,6 +78,10 @@ AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工程是一�
 断供试验中，第一辆车在第 163 秒进入电池工位并开始等料。到第 360 秒，现场发出电池包 0 套，交车 0 辆。恢复后，原车继续装配，整单共使用 192 套有独立序号的模块。[逐次运行记录](docs/verification/v0.12.0/vehicle-trials.json) · [随车记录截图](docs/verification/v0.12.0/vehicle-traveler.png)
 
 ### 整车 JEPA 的预测和调速
+
+回看 EV-00001 终检时的快照（第 420 秒）。保持当时的控制指令，JEPA 预计未来 48 秒交付 0.95 辆。从同一快照逐秒复演，这段时间实际交付 1 辆，与第 445 秒的首车放行记录对应。
+
+<a href="docs/verification/v0.12.0/assembly/forecast-window.png"><img src="docs/verification/v0.12.0/assembly/forecast-window.png" width="535" alt="第 420 秒的三种节拍对照，当前控制下预计交付 0.95 辆，复演交付 1 辆"></a>
 
 右侧显示未来 48 秒预计交付辆数、平均待料车辆数和平均在制车辆数。点「世界模型 → 比较三种节拍」，可从同一张现场快照比较三组速度指令的预测与复演。开启自动调度后，每 12 个仿真秒重新选择指令。模型在 200 条仿真轨迹上做 CPU 训练和评估，按整条轨迹划分为 160 条训练、20 条验证、20 条测试。下表为独立测试集 2058 个窗口的平均绝对误差，单位为辆。车型尺寸、设备节拍及质检参数取自本示范工程。[训练记录](experiments/vehicle-jepa-cpu/metrics.json) · [节拍对照截图](docs/verification/v0.12.0/vehicle-jepa.png)
 
