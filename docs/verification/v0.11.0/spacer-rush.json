@@ -1,0 +1,782 @@
+{
+  "nominalMicrometres": [
+    3500,
+    3700
+  ],
+  "rushQuantity": 8,
+  "baselineQuantity": 20,
+  "control": "Both branches use [0.5,0.5,0.5] and unit station multipliers throughout.",
+  "checkpoint": "experiments/spacer-jepa-cpu/weights.json",
+  "trials": [
+    {
+      "t": 561,
+      "good": 10,
+      "live": false,
+      "seed": 609,
+      "rows": [
+        {
+          "name": "B 线先换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350",
+              "sortDestinations": {
+                "TR-01": "A-IN"
+              }
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 561,
+              "due": 1461,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              }
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.3341270400152776,
+                0
+              ],
+              [
+                0.28592267087768525,
+                0
+              ],
+              [
+                0.36400147170842617,
+                0
+              ]
+            ],
+            "queues": [
+              0.29813902886306687,
+              0
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.625,
+            0
+          ],
+          "energy48": 0.3175344444444823,
+          "finish": [
+            1623,
+            1405
+          ],
+          "late": [
+            0,
+            0
+          ],
+          "end": 1670,
+          "settled": true,
+          "setups": 1,
+          "energy": 6.770266944446789,
+          "good": 28,
+          "scrap": 0
+        },
+        {
+          "name": "原单交完再换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350"
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 561,
+              "due": 1461,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              },
+              "afterOrder": "WO-20"
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.319108019922127,
+                0
+              ],
+              [
+                0.27321373386087955,
+                0
+              ],
+              [
+                0.36431060245498104,
+                0
+              ]
+            ],
+            "queues": [
+              0.030995519779685888,
+              0.017076733435768397
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0,
+            0.041666666666666664
+          ],
+          "energy48": 0.3839255555555763,
+          "finish": [
+            1106,
+            1890
+          ],
+          "late": [
+            0,
+            429
+          ],
+          "end": 1937,
+          "settled": true,
+          "setups": 1,
+          "energy": 7.632072222224293,
+          "good": 28,
+          "scrap": 1
+        }
+      ]
+    },
+    {
+      "t": 654,
+      "good": 10,
+      "live": false,
+      "seed": 412,
+      "rows": [
+        {
+          "name": "B 线先换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350",
+              "sortDestinations": {
+                "TR-01": "A-IN"
+              }
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 654,
+              "due": 1554,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              }
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0.0817365467541305,
+                0
+              ],
+              [
+                0.25410182417905014,
+                0
+              ],
+              [
+                0.1760753173078809,
+                0
+              ],
+              [
+                0.3225877839252704,
+                0
+              ]
+            ],
+            "queues": [
+              0.37278246519627317,
+              0
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.5624999999999999,
+            0
+          ],
+          "energy48": 0.3412330555555947,
+          "finish": [
+            1657,
+            1481
+          ],
+          "late": [
+            0,
+            0
+          ],
+          "end": 1711,
+          "settled": true,
+          "setups": 1,
+          "energy": 6.635709166669286,
+          "good": 28,
+          "scrap": 1
+        },
+        {
+          "name": "原单交完再换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350"
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 654,
+              "due": 1554,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              },
+              "afterOrder": "WO-20"
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0.09468908654114175,
+                0
+              ],
+              [
+                0.2400171040775226,
+                0
+              ],
+              [
+                0.15493161606199427,
+                0
+              ],
+              [
+                0.30983657803903253,
+                0
+              ]
+            ],
+            "queues": [
+              0.07683547104867998,
+              0.02370493062866315
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0,
+            0.041666666666666664
+          ],
+          "energy48": 0.40017750000002383,
+          "finish": [
+            1152,
+            1936
+          ],
+          "late": [
+            0,
+            382
+          ],
+          "end": 1983,
+          "settled": true,
+          "setups": 1,
+          "energy": 7.289010555557879,
+          "good": 28,
+          "scrap": 1
+        }
+      ]
+    },
+    {
+      "t": 561,
+      "good": 10,
+      "live": false,
+      "seed": 809,
+      "rows": [
+        {
+          "name": "B 线先换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350",
+              "sortDestinations": {
+                "TR-01": "A-IN"
+              }
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 561,
+              "due": 1461,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              }
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0.1794556532093015,
+                0
+              ],
+              [
+                0.4509171718111952,
+                0
+              ]
+            ],
+            "queues": [
+              0.4645665085092032,
+              0
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.041666666666666664,
+            0
+          ],
+          "energy48": 0.39061277777779857,
+          "finish": [
+            1848,
+            1388
+          ],
+          "late": [
+            0,
+            0
+          ],
+          "end": 1895,
+          "settled": true,
+          "setups": 3,
+          "energy": 8.014809444447229,
+          "good": 28,
+          "scrap": 0
+        },
+        {
+          "name": "原单交完再换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350"
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 561,
+              "due": 1461,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              },
+              "afterOrder": "WO-20"
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                0.13401927807332303,
+                0
+              ],
+              [
+                0.452521748121043,
+                0
+              ]
+            ],
+            "queues": [
+              0.025087073485317347,
+              0
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.041666666666666664,
+            0
+          ],
+          "energy48": 0.39061277777779857,
+          "finish": [
+            1106,
+            1975
+          ],
+          "late": [
+            0,
+            514
+          ],
+          "end": 2022,
+          "settled": true,
+          "setups": 1,
+          "energy": 8.074012777780021,
+          "good": 28,
+          "scrap": 1
+        }
+      ]
+    },
+    {
+      "t": 601,
+      "good": 10,
+      "live": false,
+      "seed": 531,
+      "rows": [
+        {
+          "name": "B 线先换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350",
+              "sortDestinations": {
+                "TR-01": "A-IN"
+              }
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 601,
+              "due": 1501,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              }
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.3640485639924642,
+                0
+              ],
+              [
+                0.2708999531264753,
+                0
+              ],
+              [
+                0.37285012303933224,
+                0
+              ]
+            ],
+            "queues": [
+              0.5776126457092,
+              0.013870724390987984
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.16666666666666666,
+            0
+          ],
+          "energy48": 0.42202444444447273,
+          "finish": [
+            1617,
+            1738
+          ],
+          "late": [
+            0,
+            237
+          ],
+          "end": 1785,
+          "settled": true,
+          "setups": 2,
+          "energy": 7.270785000002757,
+          "good": 28,
+          "scrap": 1
+        },
+        {
+          "name": "原单交完再换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350"
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 601,
+              "due": 1501,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              },
+              "afterOrder": "WO-20"
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.35572046273879665,
+                0
+              ],
+              [
+                0.2613537645904138,
+                0
+              ],
+              [
+                0.35777907778526885,
+                0
+              ]
+            ],
+            "queues": [
+              0.15744751990317277,
+              0.09288715609854048
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.16666666666666666,
+            0
+          ],
+          "energy48": 0.42202444444447273,
+          "finish": [
+            1415,
+            2193
+          ],
+          "late": [
+            0,
+            692
+          ],
+          "end": 2240,
+          "settled": true,
+          "setups": 1,
+          "energy": 8.43159583333589,
+          "good": 28,
+          "scrap": 2
+        }
+      ]
+    },
+    {
+      "t": 604,
+      "good": 10,
+      "live": false,
+      "seed": 731,
+      "rows": [
+        {
+          "name": "B 线先换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350",
+              "sortDestinations": {
+                "TR-01": "A-IN"
+              }
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 604,
+              "due": 1504,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              }
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.30008220892060483,
+                0
+              ],
+              [
+                0.24375456574928245,
+                0
+              ],
+              [
+                0.3591947632428462,
+                0
+              ]
+            ],
+            "queues": [
+              0.34288567614049137,
+              0
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.041666666666666664,
+            0
+          ],
+          "energy48": 0.38943750000002275,
+          "finish": [
+            1708,
+            1520
+          ],
+          "late": [
+            0,
+            16
+          ],
+          "end": 1755,
+          "settled": true,
+          "setups": 1,
+          "energy": 7.172087222224983,
+          "good": 28,
+          "scrap": 2
+        },
+        {
+          "name": "原单交完再换型",
+          "plan": [
+            {
+              "id": "WO-20",
+              "quantity": 20,
+              "priority": 1,
+              "release": 0,
+              "due": 2100,
+              "drawing": "GS-350"
+            },
+            {
+              "id": "WO-RUSH",
+              "drawing": "GS-370",
+              "quantity": 8,
+              "release": 604,
+              "due": 1504,
+              "priority": 9,
+              "sortDestinations": {
+                "TR-01": "B-IN"
+              },
+              "afterOrder": "WO-20"
+            }
+          ],
+          "prediction": {
+            "bins": [
+              [
+                0,
+                0
+              ],
+              [
+                0.28501010618499456,
+                0
+              ],
+              [
+                0.23003966594611905,
+                0
+              ],
+              [
+                0.35652857299528673,
+                0
+              ]
+            ],
+            "queues": [
+              0.05754288456598281,
+              0.023791204452083426
+            ]
+          },
+          "observed": [
+            1,
+            0
+          ],
+          "queue": [
+            0.041666666666666664,
+            0
+          ],
+          "energy48": 0.38943750000002275,
+          "finish": [
+            1102,
+            1887
+          ],
+          "late": [
+            0,
+            383
+          ],
+          "end": 1934,
+          "settled": true,
+          "setups": 1,
+          "energy": 7.268538055557661,
+          "good": 28,
+          "scrap": 1
+        }
+      ]
+    }
+  ]
+}
