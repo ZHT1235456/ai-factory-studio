@@ -1,0 +1,30 @@
+{
+  "native_main_forecast": true,
+  "native_vehicle_line_and_checkpoint": true,
+  "native_spacer_drawings_forecast_and_rush_replay": true,
+  "native_transfer_table": true,
+  "native_transfer_table_stop_and_resume": true,
+  "native_forecast_details": true,
+  "native_guide_and_physical_checks": true,
+  "origin": "http://tauri.localhost/",
+  "native_fullscreen_at_launch": true,
+  "windowed_with_decorations": true,
+  "fullscreen_preserves_clock": true,
+  "native_order_gate_and_live_edit": true,
+  "offline_playback": true,
+  "offline_checkpoint_inference": true,
+  "offline_topology_checkpoint": true,
+  "native_autosave": true,
+  "unsaved_close_guard": true,
+  "native_exit": true,
+  "isolated_directory_files": [
+    "AI-Factory-Studio.exe"
+  ],
+  "sha256": "8fd10f674bcbd3c45ddc560d8bfb3731a47d787cd0d6cb85d15b7a73e6662a41",
+  "page_errors": [],
+  "lab_online": {
+    "status": "unavailable",
+    "transport": "SSH",
+    "detail": "Both configured lab routes timed out on repeat checks. Remote inference could not be verified in this build."
+  }
+}

@@ -1,0 +1,207 @@
+{
+  "seed": 609,
+  "devices": 44,
+  "productive": 32,
+  "connections": 32,
+  "layoutIssues": [],
+  "runs": [
+    {
+      "name": "额定运行",
+      "end": 1520,
+      "good": 24,
+      "scrap": 0,
+      "peakWip": 11,
+      "firstWait": null,
+      "issued": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "fitted": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "repairs": 0,
+      "first": {
+        "id": 1,
+        "order": "EV-24",
+        "at": 450,
+        "repairs": 0,
+        "serials": {
+          "harness": 8388609,
+          "cockpit": 8388610,
+          "glass": 8388611,
+          "marriage": 8388612,
+          "battery": 8388613,
+          "seats": 8388614,
+          "doors": 8388615,
+          "wheels": 8388616
+        },
+        "outcome": "放行"
+      },
+      "last": {
+        "id": 24,
+        "order": "EV-24",
+        "at": 1520,
+        "repairs": 0,
+        "serials": {
+          "harness": 8388781,
+          "cockpit": 8388782,
+          "glass": 8388785,
+          "marriage": 8388790,
+          "battery": 8388794,
+          "seats": 8388796,
+          "doors": 8388799,
+          "wheels": 8388800
+        },
+        "outcome": "放行"
+      },
+      "energy": 24.903911111126607
+    },
+    {
+      "name": "电池断供后恢复",
+      "end": 1767,
+      "good": 24,
+      "scrap": 0,
+      "peakWip": 11,
+      "firstWait": 163,
+      "beforeRestart": {
+        "t": 360,
+        "good": 0,
+        "issuedPacks": 0,
+        "reason": "缺料 · 动力电池包"
+      },
+      "issued": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "fitted": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "repairs": 0,
+      "first": {
+        "id": 1,
+        "order": "EV-24",
+        "at": 700,
+        "repairs": 0,
+        "serials": {
+          "harness": 8388609,
+          "cockpit": 8388610,
+          "glass": 8388611,
+          "marriage": 8388612,
+          "battery": 8388641,
+          "seats": 8388613,
+          "doors": 8388614,
+          "wheels": 8388615
+        },
+        "outcome": "放行"
+      },
+      "last": {
+        "id": 24,
+        "order": "EV-24",
+        "at": 1767,
+        "repairs": 0,
+        "serials": {
+          "harness": 8388781,
+          "cockpit": 8388782,
+          "glass": 8388785,
+          "marriage": 8388790,
+          "battery": 8388794,
+          "seats": 8388796,
+          "doors": 8388799,
+          "wheels": 8388800
+        },
+        "outcome": "放行"
+      },
+      "energy": 25.67923333335005
+    },
+    {
+      "name": "首车终检返修",
+      "end": 1545,
+      "good": 24,
+      "scrap": 0,
+      "peakWip": 13,
+      "firstWait": null,
+      "issued": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "fitted": {
+        "harness": 24,
+        "cockpit": 24,
+        "glass": 24,
+        "marriage": 24,
+        "battery": 24,
+        "seats": 24,
+        "doors": 24,
+        "wheels": 24
+      },
+      "repairs": 1,
+      "first": {
+        "id": 1,
+        "order": "EV-24",
+        "at": 533,
+        "repairs": 1,
+        "serials": {
+          "harness": 8388609,
+          "cockpit": 8388610,
+          "glass": 8388611,
+          "marriage": 8388612,
+          "battery": 8388613,
+          "seats": 8388614,
+          "doors": 8388615,
+          "wheels": 8388616
+        },
+        "outcome": "放行"
+      },
+      "last": {
+        "id": 24,
+        "order": "EV-24",
+        "at": 1545,
+        "repairs": 0,
+        "serials": {
+          "harness": 8388781,
+          "cockpit": 8388782,
+          "glass": 8388784,
+          "marriage": 8388790,
+          "battery": 8388794,
+          "seats": 8388796,
+          "doors": 8388799,
+          "wheels": 8388800
+        },
+        "outcome": "放行"
+      },
+      "energy": 25.052769444460274
+    }
+  ]
+}
