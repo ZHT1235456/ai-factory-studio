@@ -4,7 +4,7 @@ import { useStudio, send } from '../editor/store';
 import { useLab } from '../worldmodel/client';
 import { clock, Button } from '../editor/widgets';
 import { Chart } from './Chart';
-import vehicleReport from '../../../experiments/vehicle-jepa-cpu/metrics.json';
+import { vehicleReport } from '../../../simulation-core/vehicleModel';
 export function Timeline({ collapse }: { collapse: () => void }) {
   const s = useStudio(),
     report = useLab((x) => x.report),

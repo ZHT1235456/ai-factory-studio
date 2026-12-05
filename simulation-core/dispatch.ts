@@ -5,7 +5,7 @@ import { edgeKey } from './layout';
 import { closedLoopDemo, scheduledOrders, transportLinks, type Device } from './project';
 import { driveLabel, type StationRates } from './stationRates';
 import { supportsVehicleModel, vehiclePolicy } from './vehicleForecast';
-import vehicleWeights from '../experiments/vehicle-jepa-cpu/weights.json';
+import { vehicleWeights } from './vehicleModel';
 
 export interface Decision {
   t: number;

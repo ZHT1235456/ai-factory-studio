@@ -183,7 +183,7 @@ def order_workflow(page, out, settlement_timeout=65000):
     assert [(o["id"], o["quantity"]) for o in project["orders"]] == [("试制-A", 13), ("RUSH", 2), ("WO-1", 1)]
 
 
-def vehicle_workflow(page, out=None):
+def vehicle_workflow(page, out=None, model_shot=None):
     def button(name):
         return page.get_by_role("button", name=name, exact=True)
     def shot(name):
@@ -223,11 +223,17 @@ def vehicle_workflow(page, out=None):
     page.wait_for_timeout(200)
     shot("vehicle-built.png")
     button("世界模型").click()
+    panel = page.locator(".vehicle-model")
+    expect(panel).to_contain_text("JEPA · 256 维")
+    expect(panel).to_contain_text("1600 / 200 / 200")
+    expect(panel).to_contain_text("0.059 辆")
     button("比较三种节拍").click()
     result=page.get_by_label("整车节拍对照")
     expect(result).to_contain_text("JEPA 调度",timeout=30000)
     expect(result).to_contain_text("复演")
     shot("vehicle-jepa.png")
+    if model_shot:
+        page.screenshot(path=str(model_shot))
     button("AI 规划").click()
     button("采用额定节拍").click()
     expect(page.get_by_role("switch",name="自动调度")).not_to_be_checked()
@@ -238,6 +244,13 @@ def vehicle_workflow(page, out=None):
     expect(page.get_by_label("交付误差、待料误差、在制误差 曲线")).to_be_visible()
     button("时间轴").click()
     button("仿真工作台").click()
+    page.get_by_label("时间倍率").select_option("64")
+    button("运行仿真").click()
+    button("追加工单").wait_for(timeout=180000)
+    expect(page.locator(".dispatch-strip")).to_contain_text("24 / 24")
+    expect(page.locator(".live-windows span")).to_have_text(["0.0"] * 4)
+    expect(strip).to_contain_text("预计在制 0.0 辆")
+    page.get_by_label("时间倍率").select_option("1")
     page.locator(".project-button").click()
     button("变速器隔圈示例").click()
     guard=page.get_by_role("dialog",name="保存项目修改？")

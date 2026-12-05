@@ -10,3 +10,4 @@
 *.tsx text eol=lf
 experiments/spacer-jepa-cpu/weights.json text eol=lf
 experiments/vehicle-jepa-cpu/weights.json text eol=lf
+experiments/vehicle-scale-2k-4090/*/weights.json text eol=lf

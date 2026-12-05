@@ -1,0 +1,115 @@
+{
+  "project": "纯电乘用车 · 整车总装工厂",
+  "seed": 609,
+  "controller": "vehicle-jepa-256",
+  "weightsSha256": "6c3cee3f28433c44fb558f6b008a9feb7adf06cbe1634f96179ffb55dca0028e",
+  "forecast420": {
+    "at": 420,
+    "rows": [
+      {
+        "name": "当前控制",
+        "kind": "current",
+        "action": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "prediction": {
+          "bins": [
+            0,
+            0,
+            1.0191382057915561,
+            0
+          ],
+          "wait": 0,
+          "wip": 10.644376514055521
+        },
+        "good": 1,
+        "wait": 0,
+        "wip": 10.562500000000009,
+        "kwh": 1.0299972222220548
+      },
+      {
+        "name": "额定节拍",
+        "kind": "fixed",
+        "action": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "prediction": {
+          "bins": [
+            0,
+            0,
+            1.0191382057915561,
+            0
+          ],
+          "wait": 0,
+          "wip": 10.644376514055521
+        },
+        "good": 1,
+        "wait": 0,
+        "wip": 10.562500000000009,
+        "kwh": 1.0299972222220548
+      },
+      {
+        "name": "JEPA 调度",
+        "kind": "jepa",
+        "action": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "prediction": {
+          "bins": [
+            0,
+            0,
+            1.0191382057915561,
+            0
+          ],
+          "wait": 0,
+          "wip": 10.644376514055521
+        },
+        "good": 1,
+        "wait": 0,
+        "wip": 10.562500000000009,
+        "kwh": 1.0299972222220548
+      }
+    ]
+  },
+  "windowSeconds": 12,
+  "firstDelivery": 450,
+  "completed": 1460,
+  "delivered": 24,
+  "scrapped": 0,
+  "peakWip": 11,
+  "energyKWh": 26.361591190178814,
+  "controlWindows": 122,
+  "adjustedWindows": 51,
+  "commands": {
+    "0.5/0.5/0.5": 55,
+    "0.25/0.48/0.85": 3,
+    "0.68/0.85/0.8": 54,
+    "0.35/0.72/0.75": 10
+  },
+  "issued": {
+    "harness": 24,
+    "cockpit": 24,
+    "glass": 24,
+    "marriage": 24,
+    "battery": 24,
+    "seats": 24,
+    "doors": 24,
+    "wheels": 24
+  },
+  "fitted": {
+    "harness": 24,
+    "cockpit": 24,
+    "glass": 24,
+    "marriage": 24,
+    "battery": 24,
+    "seats": 24,
+    "doors": 24,
+    "wheels": 24
+  }
+}

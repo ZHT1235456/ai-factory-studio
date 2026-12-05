@@ -8,8 +8,7 @@ import { kitNames, mainStages } from '../simulation-core/vehicle';
 import { sceneState } from '../simulation-core/sceneState';
 import { compareVehicles } from '../simulation-core/vehicleTrial';
 import { supportsVehicleModel, vehicleInput, vehiclePredict } from '../simulation-core/vehicleForecast';
-import model from '../experiments/vehicle-jepa-cpu/weights.json';
-import report from '../experiments/vehicle-jepa-cpu/metrics.json';
+import { vehicleWeights as model, vehicleReport as report } from '../simulation-core/vehicleModel';
 function until(f: Factory, done: () => boolean, max = 4000) {
   for (let i = 0; i < max && !done(); i++) {
     f.tick();
@@ -115,6 +114,9 @@ test('整车、已装模块和滑橇在回转与交接时连续移动', () => {
   assert.ok(seenTurn && seenWheels);
 });
 test('打包的 JEPA 在留出样本与 PyTorch 一致，比较节拍不修改原工单', () => {
+  assert.equal(report.latent, 256);
+  assert.equal(model.encoder.b.length, report.latent);
+  assert.deepEqual(report.split_episodes, [1600, 200, 200]);
   const sample = report.parity,
     pred = vehiclePredict(model, sample);
   let sum = 0;
@@ -124,6 +126,7 @@ test('打包的 JEPA 在留出样本与 PyTorch 一致，比较节拍不修改�
     assert.ok(Math.abs(bin - pred.bins[i]) < 0.00002);
   });
   assert.ok(Math.abs(pred.wip - Math.max(0, Math.min(sample.pending, sample.raw[5]))) < 0.00002);
+  assert.ok(Math.abs(pred.wait - Math.max(0, Math.min(pred.wip, sample.raw[4]))) < 0.00002);
   const f = new Factory(vehicleDemo());
   until(f, () => f.state.good === 2);
   const snapshot = f.get_state();

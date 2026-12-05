@@ -7,6 +7,10 @@ import { familyProject } from '../simulation-core/layoutFamilies';
 import { layoutContext } from '../simulation-core/layoutContext';
 import { rollout, type Weights } from '../simulation-core/model';
 import { scheduledOrders } from '../simulation-core/project';
+import { vehicleDemo } from '../simulation-core/vehicleProject';
+import { vehicleInput, vehiclePolicy, vehiclePredict } from '../simulation-core/vehicleForecast';
+import { vehicleModelId, vehicleWeights } from '../simulation-core/vehicleModel';
+import { compareVehicles } from '../simulation-core/vehicleTrial';
 import { remoteForecast, type RemoteForecastInput } from '../frontend/src/worldmodel/remoteForecast';
 
 const weights = (name: string): Weights =>
@@ -227,4 +231,28 @@ test('同一快照的实时、策略与服务器使用同一对滚动窗口，�
   assert.deepEqual(replay.previous.slice(8, 11), delta(oldest - WINDOW));
   assert.deepEqual(replay.observations.slice(8, 11), delta(oldest));
   assert.deepEqual(replay.outlook, saved.get(oldest));
+
+  await t.test('切到整车工程后，实时预测、三种节拍和实际控制共用内置检查点', () => {
+    const project = vehicleDemo();
+    const ev = (type: string, props = {}) => send(type, { revision: 2, ...props });
+    ev('load', { project });
+    ev('reviseOrders', { orders: scheduledOrders(project), intent: 'step' });
+    let msg = ev('firstVehicle');
+    while (msg.state.t < 420) msg = ev('step');
+    assert.equal(msg.state.t, 420);
+    assert.equal(msg.modelName, vehicleModelId);
+    const f = new Factory(project, msg.state);
+    const policy = vehiclePolicy(f, vehicleWeights);
+    const forecast = vehiclePredict(vehicleWeights, vehicleInput(f, policy.action, policy.rates));
+    assert.deepEqual(msg.carOutlook, forecast);
+    assert.deepEqual(msg.outlook.map((row: number[]) => row[8]), forecast.bins);
+    ev('compareVehicles');
+    const comparison = messages.get('vehicleComparison').result;
+    assert.deepEqual(comparison.rows[0].prediction, msg.carOutlook);
+    assert.deepEqual(comparison, compareVehicles(f, vehicleWeights, policy));
+    const committed = ev('step').state.dispatch.current;
+    assert.deepEqual(committed.action, policy.action);
+    assert.deepEqual(committed.rates, policy.rates);
+    assert.equal(committed.estimate, policy.estimate);
+  });
 });

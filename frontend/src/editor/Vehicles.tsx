@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Activity, ClipboardList, Focus } from 'lucide-react';
 import { kitNames, kits, mainStages, stageNames, vin } from '../../../simulation-core/vehicle';
 import { statusName } from '../../../simulation-core/engine';
-import report from '../../../experiments/vehicle-jepa-cpu/metrics.json';
+import { vehicleReport as report } from '../../../simulation-core/vehicleModel';
 import { openOrders, send, set, useStudio } from './store';
 
 const focusStation = (id: string) =>
@@ -233,6 +233,10 @@ export function VehicleModelPanel() {
       </div>
       <div className="panel-scroll model-panel vehicle-model">
         <div className="data-row">
+          <span>内置整车模型</span>
+          <b>JEPA · {report.latent} 维</b>
+        </div>
+        <div className="data-row">
           <span>预测时域</span>
           <b>48 个仿真秒</b>
         </div>
@@ -241,7 +245,7 @@ export function VehicleModelPanel() {
           <code>{report.split_episodes.join(' / ')}</code>
         </div>
         <div className="data-row">
-          <span>测试集出库量 MAE</span>
+          <span>测试集交付量 MAE</span>
           <b>{report.test_mae[0].toFixed(3)} 辆</b>
         </div>
         <p>从当前快照保持各方案的速度 48 秒，比较 JEPA 预测和逐秒复演的交付、缺料等待与在制车辆数。</p>

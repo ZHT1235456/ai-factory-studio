@@ -1,0 +1,410 @@
+{
+  "horizonSeconds": 48,
+  "controlIntervalSeconds": 12,
+  "firstNewEpisode": 200,
+  "targets": [
+    "48s deliveries",
+    "mean kit-starved bodies",
+    "mean body WIP"
+  ],
+  "forecasts": {
+    "vehicle-jepa-cpu": {
+      "latent": 64,
+      "episodes": 200,
+      "weightsSha256": "cfef492686dccd09b65fc2050facca4a0c2e576153b3ecdfe3d72014dae243fe",
+      "parityMaxDifference": 4.457362097198825e-7,
+      "oldTest": {
+        "episodes": 20,
+        "windows": 2058,
+        "mae": [
+          0.09403441047400223,
+          0.17987438992091134,
+          0.19507109766313369
+        ],
+        "positiveDeliveryWindows": 972,
+        "positiveDeliveryMae": 0.10140489903946046
+      },
+      "newTest": {
+        "episodes": 180,
+        "windows": 17827,
+        "mae": [
+          0.10501683988818418,
+          0.16617266775872314,
+          0.19308283846995436
+        ],
+        "positiveDeliveryWindows": 8638,
+        "positiveDeliveryMae": 0.11333904022236779
+      },
+      "allTest": {
+        "episodes": 200,
+        "windows": 19885,
+        "mae": [
+          0.10388021229279124,
+          0.1675907288203166,
+          0.1932886135476287
+        ],
+        "positiveDeliveryWindows": 9610,
+        "positiveDeliveryMae": 0.11213196579679173
+      }
+    },
+    "small200": {
+      "latent": 64,
+      "episodes": 200,
+      "weightsSha256": "3bf9ae2494d4be890cf185c16326a5b3567fc38c5c153bb54b67590636028326",
+      "parityMaxDifference": 5.036401162783477e-8,
+      "oldTest": {
+        "episodes": 20,
+        "windows": 2058,
+        "mae": [
+          0.09942962360754388,
+          0.17893052783121338,
+          0.21288994382983867
+        ],
+        "positiveDeliveryWindows": 972,
+        "positiveDeliveryMae": 0.1097292739061433
+      },
+      "newTest": {
+        "episodes": 180,
+        "windows": 17827,
+        "mae": [
+          0.11278363143588721,
+          0.16142552223872786,
+          0.2215145819522385
+        ],
+        "positiveDeliveryWindows": 8638,
+        "positiveDeliveryMae": 0.13022816929501693
+      },
+      "allTest": {
+        "episodes": 200,
+        "windows": 19885,
+        "mae": [
+          0.11140155710293641,
+          0.16323720448712292,
+          0.22062197419483745
+        ],
+        "positiveDeliveryWindows": 9610,
+        "positiveDeliveryMae": 0.12815481588003402
+      }
+    },
+    "control64": {
+      "latent": 64,
+      "episodes": 2000,
+      "weightsSha256": "511cd863c3d5601c8bd83cff0ede554125528f1ae13b876feeb92baac908fef8",
+      "parityMaxDifference": 9.32816801579861e-8,
+      "oldTest": {
+        "episodes": 20,
+        "windows": 2058,
+        "mae": [
+          0.0547361895167158,
+          0.11815226059322051,
+          0.11188642760619932
+        ],
+        "positiveDeliveryWindows": 972,
+        "positiveDeliveryMae": 0.05408521962507025
+      },
+      "newTest": {
+        "episodes": 180,
+        "windows": 17827,
+        "mae": [
+          0.06349621818146405,
+          0.09735949044786091,
+          0.10915882383902026
+        ],
+        "positiveDeliveryWindows": 8638,
+        "positiveDeliveryMae": 0.06300441325849557
+      },
+      "allTest": {
+        "episodes": 200,
+        "windows": 19885,
+        "mae": [
+          0.06258959816677698,
+          0.09951144020693312,
+          0.10944111745495498
+        ],
+        "positiveDeliveryWindows": 9610,
+        "positiveDeliveryMae": 0.062102284620442386
+      }
+    },
+    "wide256": {
+      "latent": 256,
+      "episodes": 2000,
+      "weightsSha256": "6c3cee3f28433c44fb558f6b008a9feb7adf06cbe1634f96179ffb55dca0028e",
+      "parityMaxDifference": 2.3121300785078347e-7,
+      "oldTest": {
+        "episodes": 20,
+        "windows": 2058,
+        "mae": [
+          0.04654269644175739,
+          0.10603341986511412,
+          0.10689644518201206
+        ],
+        "positiveDeliveryWindows": 972,
+        "positiveDeliveryMae": 0.042580572755658595
+      },
+      "newTest": {
+        "episodes": 180,
+        "windows": 17827,
+        "mae": [
+          0.059906637399108335,
+          0.09029673763951385,
+          0.10947496961499295
+        ],
+        "positiveDeliveryWindows": 8638,
+        "positiveDeliveryMae": 0.05903908615655108
+      },
+      "allTest": {
+        "episodes": 200,
+        "windows": 19885,
+        "mae": [
+          0.05852353503600941,
+          0.09192540708986753,
+          0.10920810497918342
+        ],
+        "positiveDeliveryWindows": 9610,
+        "positiveDeliveryMae": 0.057374395727241165
+      }
+    }
+  },
+  "closedLoop": [
+    {
+      "seed": 15888951,
+      "condition": "nominal",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1514,
+          "energyKWh": 26.417868668381992,
+          "meanWaiting": 0.007926023778071334,
+          "meanWip": 7.418758256274769
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1510,
+          "energyKWh": 26.572767182564334,
+          "meanWaiting": 0.007947019867549669,
+          "meanWip": 7.401324503311258
+        }
+      }
+    },
+    {
+      "seed": 15896870,
+      "condition": "slowBattery",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1706,
+          "energyKWh": 27.762203464714453,
+          "meanWaiting": 0.15240328253223914,
+          "meanWip": 7.223329425556858
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1678,
+          "energyKWh": 27.825100319170964,
+          "meanWaiting": 0.1501787842669845,
+          "meanWip": 7.262216924910608
+        }
+      }
+    },
+    {
+      "seed": 15904789,
+      "condition": "batteryStop",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1556,
+          "energyKWh": 26.407210538530453,
+          "meanWaiting": 0.08290488431876607,
+          "meanWip": 7.465938303341902
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1546,
+          "energyKWh": 26.448464748339955,
+          "meanWaiting": 0.08344113842173351,
+          "meanWip": 7.479301423027167
+        }
+      }
+    },
+    {
+      "seed": 15912708,
+      "condition": "nominal",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1447,
+          "energyKWh": 26.139407427777773,
+          "meanWaiting": 0.0082930200414651,
+          "meanWip": 7.595715272978576
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1422,
+          "energyKWh": 26.2102174817393,
+          "meanWaiting": 0.008438818565400843,
+          "meanWip": 7.590014064697609
+        }
+      }
+    },
+    {
+      "seed": 15920627,
+      "condition": "slowBattery",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1730,
+          "energyKWh": 27.825088441544697,
+          "meanWaiting": 0.15491329479768787,
+          "meanWip": 7.1757225433526015
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1690,
+          "energyKWh": 27.87012573420609,
+          "meanWaiting": 0.1437869822485207,
+          "meanWip": 7.2254437869822485
+        }
+      }
+    },
+    {
+      "seed": 15928546,
+      "condition": "batteryStop",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1561,
+          "energyKWh": 26.418850353836966,
+          "meanWaiting": 0.08392056374119154,
+          "meanWip": 7.470211402946829
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1578,
+          "energyKWh": 26.582954834246554,
+          "meanWaiting": 0.08301647655259822,
+          "meanWip": 7.731305449936628
+        }
+      }
+    },
+    {
+      "seed": 15936465,
+      "condition": "nominal",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1455,
+          "energyKWh": 26.180213609352542,
+          "meanWaiting": 0.007560137457044674,
+          "meanWip": 7.570446735395189
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1438,
+          "energyKWh": 26.193180653815777,
+          "meanWaiting": 0.0076495132127955496,
+          "meanWip": 7.588317107093185
+        }
+      }
+    },
+    {
+      "seed": 15944384,
+      "condition": "slowBattery",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1680,
+          "energyKWh": 27.947893157069814,
+          "meanWaiting": 0.14583333333333334,
+          "meanWip": 7.688095238095238
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1666,
+          "energyKWh": 27.73943966666225,
+          "meanWaiting": 0.1446578631452581,
+          "meanWip": 7.297719087635054
+        }
+      }
+    },
+    {
+      "seed": 15952303,
+      "condition": "batteryStop",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1656,
+          "energyKWh": 26.984643521369033,
+          "meanWaiting": 0.07669082125603864,
+          "meanWip": 8.042270531400966
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1584,
+          "energyKWh": 26.800911057125422,
+          "meanWaiting": 0.08017676767676768,
+          "meanWip": 7.5561868686868685
+        }
+      }
+    },
+    {
+      "seed": 15960222,
+      "condition": "nominal",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1429,
+          "energyKWh": 26.106568308228006,
+          "meanWaiting": 0.007697690692792162,
+          "meanWip": 7.612316305108467
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1425,
+          "energyKWh": 26.209614305817887,
+          "meanWaiting": 0.0077192982456140355,
+          "meanWip": 7.588070175438596
+        }
+      }
+    },
+    {
+      "seed": 15968141,
+      "condition": "slowBattery",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1687,
+          "energyKWh": 28.003950152246254,
+          "meanWaiting": 0.14641375222288086,
+          "meanWip": 7.533491404860699
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1690,
+          "energyKWh": 28.08053377107624,
+          "meanWaiting": 0.1455621301775148,
+          "meanWip": 7.727810650887574
+        }
+      }
+    },
+    {
+      "seed": 15976060,
+      "condition": "batteryStop",
+      "results": {
+        "vehicle-jepa-cpu": {
+          "delivered": 24,
+          "seconds": 1570,
+          "energyKWh": 26.368832983022727,
+          "meanWaiting": 0.08280254777070063,
+          "meanWip": 7.485350318471338
+        },
+        "wide256": {
+          "delivered": 24,
+          "seconds": 1559,
+          "energyKWh": 26.585822160035672,
+          "meanWaiting": 0.08338678640153944,
+          "meanWip": 7.473380372033355
+        }
+      }
+    }
+  ]
+}

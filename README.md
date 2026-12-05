@@ -21,7 +21,7 @@ AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工程是一�
 
 ### 跟随首车 EV-00001 看总装
 
-这组截图跟随工单 EV-24 的第一辆车。工单目标为 24 辆，交期为 2400 个仿真秒，全程开启自动调度。图中的时间从开工算起，以分、秒表示。点击图片可看原图。
+这组截图记录了 v0.12.0 中工单 EV-24 的第一辆车。工单目标为 24 辆，交期为 2400 个仿真秒，全程开启自动调度。图中的时间从开工算起，以分、秒表示。点击图片可看原图。
 
 **车身上线与风挡粘接。** 00:14，涂装车身坐在滑橇上，门洞和轮拱都是空的。01:49，线束和仪表台已经装好，后风挡正对准车身开口。
 
@@ -79,20 +79,22 @@ AI Factory Studio 是一款 Windows x64 工厂仿真软件。默认工程是一�
 
 ### 整车 JEPA 的预测和调速
 
-回看 EV-00001 终检时的快照（第 420 秒）。保持当时的控制指令，JEPA 预计未来 48 秒交付 0.95 辆。从同一快照逐秒复演，这段时间实际交付 1 辆，与第 445 秒的首车放行记录对应。
+v0.12.1 的整车总装线内置 256 维 JEPA，实时预测、节拍对照和自动调度共用一套权重。打开「世界模型 → 比较三种节拍」，可以从同一张现场快照比较各方案未来 48 秒的交付辆数、平均待料车辆数和平均在制车辆数。开启自动调度后，系统每 12 个仿真秒重新选择控制指令。
 
-<a href="docs/verification/v0.12.0/assembly/forecast-window.png"><img src="docs/verification/v0.12.0/assembly/forecast-window.png" width="535" alt="第 420 秒的三种节拍对照，当前控制下预计交付 0.95 辆，复演交付 1 辆"></a>
+默认 EV-24 工单运行到第 420 秒时，保持当时选定的指令，模型预计未来 48 秒交付 1.02 辆。逐秒复演交付了 1 辆。整单自动运行时，首车在第 450 秒放行，24 辆在第 1,460 秒全部交付。[逐次控制与交付记录](docs/verification/v0.12.1/vehicle-automatic.json)
 
-右侧显示未来 48 秒预计交付辆数、平均待料车辆数和平均在制车辆数。点「世界模型 → 比较三种节拍」，可从同一张现场快照比较三组速度指令的预测与复演。开启自动调度后，每 12 个仿真秒重新选择指令。模型在 200 条仿真轨迹上做 CPU 训练和评估，按整条轨迹划分为 160 条训练、20 条验证、20 条测试。下表为独立测试集 2058 个窗口的平均绝对误差，单位为辆。车型尺寸、设备节拍及质检参数取自本示范工程。[训练记录](experiments/vehicle-jepa-cpu/metrics.json) · [节拍对照截图](docs/verification/v0.12.0/vehicle-jepa.png)
+<a href="docs/verification/v0.12.1/vehicle-jepa.png"><img src="docs/verification/v0.12.1/vehicle-jepa.png" width="720" alt="Windows 桌面版中的 256 维整车 JEPA，右侧列出三种节拍的预测与复演结果"></a>
+
+2,000 张仿真工单按整张划分，1,600 张用于训练，200 张用于验证，200 张用于测试。下表为全部 19,885 个测试窗口的平均绝对误差，单位为辆。[训练记录](experiments/vehicle-scale-2k-4090/wide256/metrics.json) · [与 64 维模型的同工单对照](experiments/vehicle-scale-2k-4090/README.md)
 
 | 方法 | 48 秒交付总数 | 平均待料数 | 平均在制数 |
 | --- | ---: | ---: | ---: |
-| 整车 JEPA | 0.094 | 0.180 | 0.195 |
-| 沿用最近交付量和当前在制、待料数 | 0.523 | 0.319 | 0.381 |
+| 整车 JEPA（256 维） | 0.059 | 0.092 | 0.109 |
+| 沿用最近交付量和当前在制、待料数 | 0.459 | 0.278 | 0.372 |
 
 ```powershell
-node --import tsx scripts/generate-vehicles.ts .cache/vehicle-train.jsonl 200
-python world_model/train_vehicles.py .cache/vehicle-train.jsonl experiments/repeat-vehicle
+node --import tsx scripts/generate-vehicles.ts .cache/vehicle-train-2k.jsonl 2000 12000
+python world_model/train_vehicles.py .cache/vehicle-train-2k.jsonl experiments/repeat-vehicle --device cuda --latent 256 --batch 1024 --epochs 65
 node --import tsx scripts/evaluate-vehicles.ts
 ```
 

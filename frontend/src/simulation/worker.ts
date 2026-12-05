@@ -13,7 +13,7 @@ import { compareSorting } from '../../../simulation-core/sortingTrial';
 import { compareSpacerRush } from '../../../simulation-core/spacerTrial';
 import { predictSpacer, spacerInput, supportsSpacerForecast } from '../../../simulation-core/spacerForecast';
 import spacerWeights from '../../../experiments/spacer-jepa-cpu/weights.json';
-import carWeights from '../../../experiments/vehicle-jepa-cpu/weights.json';
+import { vehicleModelId, vehicleWeights } from '../../../simulation-core/vehicleModel';
 import { supportsVehicleModel, vehicleInput, vehiclePredict } from '../../../simulation-core/vehicleForecast';
 import { compareVehicles } from '../../../simulation-core/vehicleTrial';
 import { cem, type Weights } from '../../../simulation-core/model';
@@ -77,7 +77,7 @@ function restartFrames(carryHistory: boolean) {
   cursor = 0;
 }
 function modelName() {
-  if (sim?.vehicleLine) return 'vehicle-jepa-cpu';
+  if (sim?.vehicleLine) return vehicleModelId;
   return override?.name ?? (weights.features === 26 ? 'circulation-v4-cpu' : 'topology-v3-cpu');
 }
 function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
@@ -100,7 +100,7 @@ function publish(orderUpdate?: { plan: Frame['plan']; request?: number }) {
     ? predictSpacer(spacerWeights, spacerInput(sim, decision?.action ?? sim.state.action, decision?.rates))
     : null;
   const carOutlook = supportsVehicleModel(sim)
-    ? vehiclePredict(carWeights, vehicleInput(sim, decision?.action ?? sim.state.action, decision?.rates))
+    ? vehiclePredict(vehicleWeights, vehicleInput(sim, decision?.action ?? sim.state.action, decision?.rates))
     : null;
   const outlook =
     weights && frames.length && sim.nodes.length && !sim.vehicleLine
@@ -381,8 +381,8 @@ self.onmessage = (e) => {
         advanceClock();
         playing = false;
         fraction = 0;
-        publish();
-        postMessage({ type: 'vehicleComparison', revision, result: compareVehicles(sim, carWeights) });
+        const decision = publish();
+        postMessage({ type: 'vehicleComparison', revision, result: compareVehicles(sim, vehicleWeights, decision) });
         last = performance.now();
         break;
       }

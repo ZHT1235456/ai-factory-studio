@@ -1,4 +1,5 @@
 import { Factory, type Action } from './engine';
+import type { Decision } from './dispatch';
 import {
   vehicleInput,
   vehiclePolicy,
@@ -6,8 +7,11 @@ import {
   vehicleWaiting,
   type CarWeights,
 } from './vehicleForecast';
-export function compareVehicles(start: Factory, w: CarWeights) {
-  const current = start.state.dispatch?.current;
+export function compareVehicles(
+  start: Factory,
+  w: CarWeights,
+  current: Pick<Decision, 'action' | 'rates'> | undefined = start.state.dispatch?.current,
+) {
   const candidates = [
     {
       kind: 'current',

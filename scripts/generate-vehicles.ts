@@ -6,8 +6,10 @@ import { rng } from '../simulation-core/project';
 import type { StationRates } from '../simulation-core/stationRates';
 import { vehicleInput, vehicleWaiting, vehicleFeatures } from '../simulation-core/vehicleForecast';
 const file = process.argv[2] ?? '.cache/vehicle-train.jsonl',
-  episodes = Number(process.argv[3] ?? 180);
+  episodes = Number(process.argv[3] ?? 180),
+  maxTicks = Number(process.argv[4] ?? 4500);
 if (!Number.isInteger(episodes) || episodes < 10) throw Error('至少需要10条轨迹');
+if (!Number.isSafeInteger(maxTicks) || maxTicks < 48) throw Error('轨迹时限至少为 48 个仿真秒');
 mkdirSync(dirname(file), { recursive: true });
 const fd = openSync(file, 'w'),
   counts = [0, 0, 0];
@@ -43,7 +45,7 @@ try {
     }[] = [];
     let waitSum = 0,
       wipSum = 0;
-    for (let tick = 0; tick < 4500; tick++) {
+    for (let tick = 0; tick < maxTicks; tick++) {
       if (tick === stopAt || tick === resume) {
         f.setStopped(stop, tick === stopAt);
         changes++;
@@ -93,6 +95,6 @@ try {
 }
 writeFileSync(
   file + '.meta.json',
-  JSON.stringify({ episodes, firstSeed: 50951, seedStep: 7919, features: vehicleFeatures, counts }),
+  JSON.stringify({ episodes, firstSeed: 50951, seedStep: 7919, maxTicks, features: vehicleFeatures, counts }),
 );
 console.log({ episodes, counts });
